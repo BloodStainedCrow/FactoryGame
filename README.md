@@ -26,7 +26,7 @@ If you only want to try it out, a web based build is available on [my website](h
 WASM being limited to 4GB of RAM also limits the size of the factories.
 
 For the best experience, I advise using the native build.
-It should run on Linux, Windows, MacOS as WASM (Though only Linux and WASM are tested regularly). Assuming you have [rust and cargo](https://rust-lang.org), just `cargo run --release`. On NixOS the included `flake.nix` contains the program packaged for nix, or a devshell with my VSCodium based development environment.
+It should run on Linux, Windows, MacOS and WASM (Though only Linux and WASM are tested regularly). Assuming you have [rust and cargo](https://rust-lang.org), just `cargo run --release`. On NixOS the included `flake.nix` contains the program packaged for nix, or a devshell with my VSCodium based development environment.
 
 # How it works
 I am currently working on a writeup, explaining how I designed this project and what decisions lead me to this level of performance, and which decisions I regret and might change in the future.

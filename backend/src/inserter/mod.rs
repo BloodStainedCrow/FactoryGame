@@ -1,4 +1,5 @@
 pub mod bucket;
-mod generic;
+pub mod generic;
+pub mod kinds;
 mod power_tick;
-pub mod pure;
+mod pure;

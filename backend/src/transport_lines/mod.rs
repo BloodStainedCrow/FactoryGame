@@ -1,8 +1,11 @@
-use data::item::item_set::ItemSet;
+use data::item::{ItemStack, item_set::ItemSet};
 use middle_indices::TransportLineMiddleID;
 use stable_vec::StableVec;
 
-use crate::{AdditionResult, Backend};
+use crate::{
+    AdditionResult, Backend,
+    inserter::generic::{ItemDestProvider, ItemDestTrait},
+};
 
 mod pure;
 mod sushi;
@@ -25,6 +28,24 @@ pub struct TransportLineAdditionInfo {
 pub struct FullTransportLineIdentifier<'a> {
     pub id: TransportLineBackendID,
     pub items: &'a ItemSet,
+}
+
+impl<'a> ItemDestProvider for &'a mut StableVec<SushiTransportLine> {
+    type Index = (TransportLineBackendID, BeltLenType);
+    type Single<'s>
+        = (&'s mut SushiTransportLine, BeltLenType)
+    where
+        Self: 's;
+
+    fn get_dest(&mut self, (index, belt_pos): Self::Index) -> Self::Single<'_> {
+        (self.get_mut(index.0 as usize).unwrap(), belt_pos)
+    }
+}
+
+impl<'a> ItemDestTrait for (&'a mut SushiTransportLine, BeltLenType) {
+    fn try_put_item_stack(&mut self, stack: ItemStack) -> Result<(), ItemStack> {
+        todo!()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

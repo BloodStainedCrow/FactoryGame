@@ -1,4 +1,4 @@
-use std::iter;
+use std::{iter, num::NonZero};
 
 use backend::{
     Backend,
@@ -29,6 +29,7 @@ pub(crate) struct InserterInfo {
     pub(crate) dest: Option<Conn>,
     pub(crate) inferred_items: ItemSet,
     pub(crate) movetime: u16,
+    pub(crate) hand_size: NonZero<u16>,
 
     pub(crate) user_filter: LimitedItemSet,
 }
@@ -41,6 +42,7 @@ pub struct InserterAdditionInfo {
     pub dest: Option<Conn>,
     pub item_filter: LimitedItemSet,
     pub movetime: u16,
+    pub hand_size: NonZero<u16>,
 }
 
 impl Middle {
@@ -127,6 +129,7 @@ impl Middle {
                 dest: info.dest.map(|dest| self.get_backend_conn(dest)),
                 movetime: info.movetime,
                 items: items.clone(),
+                hand_size: info.hand_size,
             }) {
                 backend::AdditionResult::Added {
                     new_id,
@@ -159,6 +162,7 @@ impl Middle {
             movetime: info.movetime,
 
             user_filter: info.item_filter,
+            hand_size: info.hand_size,
         });
 
         if let Some(pole) = info.power_pole {
@@ -284,6 +288,7 @@ impl Middle {
                     dest: new_dest.map(|dest| self.get_backend_conn(dest)),
                     items: items.clone(),
                     movetime: info.movetime,
+                    hand_size: info.hand_size,
                 },
             );
 
@@ -310,6 +315,7 @@ impl Middle {
                     inferred_items: items,
                     movetime: info.movetime,
                     user_filter: info.user_filter,
+                    hand_size: info.hand_size,
                 },
             );
         }

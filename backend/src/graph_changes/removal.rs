@@ -4,7 +4,8 @@ use crate::{
     Backend,
     chests::{FullChestIdentifier, FullChestState},
     graph_changes::{NewChestState, NewInserterState, NewTransportLineState},
-    power_grid::inserter::{FullInserterIdentifier, InserterKind, SingleInserterInfo},
+    inserter::generic::CanonicalInserter,
+    power_grid::inserter::{FullInserterIdentifier, InserterKind},
     transport_lines::{FullTransportLineIdentifier, SushiTransportLine},
 };
 
@@ -12,7 +13,7 @@ impl Backend {
     pub(super) fn remove_all_inserters<'a>(
         &mut self,
         inserters: impl IntoIterator<Item = (FullInserterIdentifier<'a>, NewInserterState)>,
-    ) -> BTreeMap<FullInserterIdentifier<'a>, ((SingleInserterInfo, InserterKind), NewInserterState)>
+    ) -> BTreeMap<FullInserterIdentifier<'a>, ((CanonicalInserter, InserterKind), NewInserterState)>
     {
         inserters
             .into_iter()

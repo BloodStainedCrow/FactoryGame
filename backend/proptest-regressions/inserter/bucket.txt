@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 799ac534a35458d37078f444a5baa02edb5c395fca9646351d81893942ea41b4 # shrinks to ticks = 1
+cc fd07efd3517699943eb65f7097fcf206a10d1c9e3e5600323ce7ea712c8d8b78 # shrinks to movetime = 3, progress = 0

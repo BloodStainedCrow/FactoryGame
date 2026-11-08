@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    num::NonZero,
+};
 
 use backend::Backend;
 use data::{
@@ -332,6 +335,7 @@ impl Surface {
                 item_filter: LimitedItemSet::All,
                 // TODO:
                 movetime: 100,
+                hand_size: NonZero::new(1).unwrap(),
             },
             &mut self.backend,
         );

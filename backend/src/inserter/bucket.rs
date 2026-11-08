@@ -20,8 +20,26 @@ impl<T> Bucket<T> {
         self.values.push_back(value);
     }
 
+    pub fn retry_next_tick(&mut self, value: T) {
+        *self.sizes.front_mut().expect("Timer was 0") += 1;
+        self.values.push_front(value);
+    }
+
     pub fn add_at(&mut self, value: T, elapsed: usize) {
-        todo!()
+        assert!(
+            elapsed < self.sizes.len(),
+            "Elapsed exceeds the bucket length"
+        );
+
+        let slot = self.sizes.len() - elapsed - 1;
+
+        let mut position = 0usize;
+        for &size in self.sizes.range(..=slot) {
+            position += usize::try_from(size).expect("More than usize::MAX in a bucket slot");
+        }
+
+        self.values.insert(position, value);
+        self.sizes[slot] += 1;
     }
 
     pub fn remove_first(&mut self, filter: impl Fn(&T) -> bool) -> Option<T> {
@@ -112,6 +130,67 @@ mod test {
         }
         let out: Vec<_> = bucket.advance().collect();
         assert_eq!(out, vec!["b"]);
+    }
+
+    #[test]
+    fn add_at_releases_after_len_minus_elapsed_advances() {
+        let mut bucket: Bucket<&str> = Bucket::new(4);
+
+        // "elapsed" is the progress already made: progress 3 of 4 releases
+        // after 1 more advance, progress 0 after all 4.
+        bucket.add_at("3", 3);
+        bucket.add_at("2", 2);
+        bucket.add_at("1", 1);
+        bucket.add_at("0", 0);
+
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), vec!["3"]);
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), vec!["2"]);
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), vec!["1"]);
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), vec!["0"]);
+    }
+
+    #[test]
+    fn add_at_keeps_other_values_release_times() {
+        let mut bucket: Bucket<&str> = Bucket::new(3);
+        bucket.add("old"); // releases after 3 advances
+
+        bucket.add_at("mid", 1); // releases after 3 - 1 = 2 advances
+
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), Vec::<&str>::new());
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), vec!["mid"]);
+        assert_eq!(bucket.advance().collect::<Vec<_>>(), vec!["old"]);
+    }
+
+    #[test]
+    fn add_at_is_fifo_within_a_slot() {
+        let mut bucket: Bucket<&str> = Bucket::new(2);
+        bucket.add_at("first", 1);
+        bucket.add_at("second", 1);
+
+        let out: Vec<_> = bucket.advance().collect();
+        assert_eq!(out, vec!["first", "second"]);
+    }
+
+    /// The caller contract: a value that has already progressed `progress`
+    /// ticks of its `movetime` journey must release after exactly
+    /// `movetime - progress` more ticks.
+    proptest! {
+        #[test]
+        fn add_at_matches_caller_contract(
+            movetime in 1usize..12,
+            progress in 0usize..12,
+        ) {
+            prop_assume!(progress < movetime);
+
+            let mut bucket: Bucket<usize> = Bucket::new(movetime);
+            bucket.add_at(0, progress);
+
+            // It must come out on exactly the last advance.
+            for i in 1..=(movetime - progress) {
+                let out: Vec<_> = bucket.advance().collect();
+                prop_assert_eq!(out.len(), usize::from(i == movetime - progress));
+            }
+        }
     }
 
     proptest! {

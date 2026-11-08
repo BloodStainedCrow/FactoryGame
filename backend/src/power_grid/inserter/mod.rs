@@ -1,10 +1,12 @@
-use data::item::{Item, item_set::ItemSet};
+use std::num::NonZero;
+
+use data::item::{Item, ItemCountType, ItemStack, item_set::ItemSet};
 use itertools::Itertools;
 use middle_indices::InserterMiddleID;
 
 use crate::{
     AdditionResult, Backend,
-    inserter::pure::InserterRenderState,
+    inserter::generic::{CanonicalInserter, InserterRenderState},
     power_grid::{
         PowerGridBackendID,
         inserter::conn::{BackendInserterConnection, InserterConnection},
@@ -29,6 +31,7 @@ pub struct InserterAdditionInfo<'a> {
     pub items: ItemSet,
     // TODO: Stats
     pub movetime: u16,
+    pub hand_size: NonZero<ItemCountType>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -41,12 +44,6 @@ pub struct FullInserterIdentifier<'a> {
     pub movetime: u16,
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct SingleInserterInfo {
-    pub(crate) middle_id: InserterMiddleID,
-    pub(crate) movetime: u16,
-}
-
 impl Backend {
     pub fn add_inserter(
         &mut self,
@@ -55,9 +52,11 @@ impl Backend {
         self.add_inserter_internal(
             info.power_grid,
             &InserterKind::from_addition(info),
-            SingleInserterInfo {
+            CanonicalInserter {
                 middle_id: info.middle_id,
                 movetime: info.movetime,
+                hand: None,
+                hand_size: info.hand_size,
             },
         )
     }
@@ -66,7 +65,7 @@ impl Backend {
         &mut self,
         grid: PowerGridBackendID,
         kind: &InserterKind,
-        data: SingleInserterInfo,
+        data: CanonicalInserter,
     ) -> AdditionResult<InserterMiddleID, InserterBackendID> {
         let power_grid = &mut self.power_grids[grid.0 as usize];
 
@@ -87,7 +86,7 @@ impl Backend {
     pub(crate) fn remove_inserter_internal(
         &mut self,
         inserter: FullInserterIdentifier,
-    ) -> (SingleInserterInfo, InserterKind) {
+    ) -> (CanonicalInserter, InserterKind) {
         let grid = &mut self.power_grids[inserter.grid.0 as usize];
 
         let kind = InserterKind::from_ident(inserter);
@@ -123,7 +122,10 @@ impl Backend {
     }
 
     #[must_use]
-    pub fn get_inserter_state(&self, inserter: FullInserterIdentifier) -> InserterRenderState {
+    pub fn get_inserter_state(
+        &self,
+        inserter: FullInserterIdentifier,
+    ) -> InserterRenderState<Option<ItemStack>> {
         let grid = &self.power_grids[inserter.grid.0 as usize];
 
         grid.inserters

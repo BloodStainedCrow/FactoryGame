@@ -1,35 +1,39 @@
 use std::collections::{BTreeMap, HashMap};
 
-use data::item::Item;
-use itertools::Either;
+use data::item::{Item, ItemStack};
 use middle_indices::InserterMiddleID;
 use stable_vec::StableVec;
 
 use crate::{
     RelocationInfo,
-    inserter::pure::{InserterRenderState, PureOneToOneInserterStore},
+    inserter::{
+        generic::{self, CanonicalInserter, InserterRenderState},
+        kinds::{pure::PureToPure, pure_to_pure_tl::PureToSushiTransportLineSingleItem},
+    },
     power_grid::{
         PowerGridBackendID,
-        inserter::{FullInserterIdentifier, InserterBackendID, InserterKind, SingleInserterInfo},
+        inserter::{FullInserterIdentifier, InserterBackendID, InserterKind},
     },
 };
 
 #[derive(Debug, Clone, Default)]
 pub struct InserterStore {
-    empty_inserters: StableVec<SingleInserterInfo>,
+    empty_inserters: StableVec<CanonicalInserter>,
 
-    pure_to_pure: BTreeMap<Item, BTreeMap<u16, PureOneToOneInserterStore>>,
+    pure_to_pure: BTreeMap<Item, BTreeMap<u16, generic::InserterStore<PureToPure>>>,
+    pure_to_sushi_single_item:
+        BTreeMap<Item, BTreeMap<u16, generic::InserterStore<PureToSushiTransportLineSingleItem>>>,
 }
 
 impl InserterStore {
     pub fn add_inserter(
         &mut self,
         kind: &InserterKind,
-        info: SingleInserterInfo,
+        inserter: CanonicalInserter,
     ) -> InserterBackendID {
         match kind {
             InserterKind::EmptyInserter {} => {
-                let index = self.empty_inserters.push(info);
+                let index = self.empty_inserters.push(inserter);
                 InserterBackendID(index.try_into().expect("More than u32::MAX inserters"))
             },
             InserterKind::OneToOneSingleItem {
@@ -39,12 +43,11 @@ impl InserterStore {
                 movetime: _,
             } => {
                 let item_list = self.pure_to_pure.entry(*item).or_default();
-                let movetime_list = item_list
-                    .entry(info.movetime)
-                    .or_insert_with(|| PureOneToOneInserterStore::new(*item, info.movetime));
+                let movetime_list = item_list.entry(inserter.movetime).or_insert_with(|| {
+                    generic::InserterStore::new(PureToPure(*item), inserter.movetime)
+                });
 
-                // FIXME: Handsize
-                let id = movetime_list.add_inserter(*source, *dest, 1, info.middle_id);
+                let id = movetime_list.add_inserter(inserter, *source, *dest);
 
                 id
             },
@@ -60,7 +63,7 @@ impl InserterStore {
         &self,
         id: InserterBackendID,
         kind: &InserterKind,
-    ) -> InserterRenderState {
+    ) -> InserterRenderState<Option<ItemStack>> {
         match kind {
             InserterKind::OneToOneSingleItem {
                 item,
@@ -80,7 +83,7 @@ impl InserterStore {
             InserterKind::PureBeltToOneSingleItem { .. } => todo!(),
             InserterKind::OneToPureBeltSingleItem { .. } => todo!(),
 
-            InserterKind::EmptyInserter {} => InserterRenderState::WaitingForItems(0),
+            InserterKind::EmptyInserter {} => InserterRenderState::WaitingForItems(None),
         }
     }
 
@@ -88,7 +91,7 @@ impl InserterStore {
         &mut self,
         id: InserterBackendID,
         inserter: &InserterKind,
-    ) -> SingleInserterInfo {
+    ) -> CanonicalInserter {
         match inserter {
             InserterKind::OneToOneSingleItem {
                 item,
@@ -100,24 +103,15 @@ impl InserterStore {
                 // FIXME: Check dest waitlist
 
                 // CORRECTNESS: We checked waitlist before
-                let state = self
+                let ins = self
                     .pure_to_pure
                     .get_mut(item)
                     .expect("Tried to remove inserter with item that did not exist")
                     .get_mut(movetime)
                     .expect("Tried to remove inserter with movetime that did not exist")
-                    .remove_inserter(id, false);
+                    .remove_inserter(id, None);
 
-                match state {
-                    Either::Left(moving) => SingleInserterInfo {
-                        middle_id: moving.middle_id,
-                        movetime: *movetime,
-                    },
-                    Either::Right(unmoving) => SingleInserterInfo {
-                        middle_id: unmoving.middle_id,
-                        movetime: *movetime,
-                    },
-                }
+                ins
             },
             InserterKind::SushiBeltToSushiChestSingleItem { .. } => todo!(),
             InserterKind::SushiChestToSushiBeltSingleItem { .. } => todo!(),
@@ -139,6 +133,7 @@ impl InserterStore {
         let Self {
             empty_inserters,
             pure_to_pure,
+            pure_to_sushi_single_item,
         } = removed;
 
         let mut relocation = vec![];
@@ -156,6 +151,10 @@ impl InserterStore {
         }
 
         for (_item, _value) in pure_to_pure {
+            todo!()
+        }
+
+        for (_item, _value) in pure_to_sushi_single_item {
             todo!()
         }
 

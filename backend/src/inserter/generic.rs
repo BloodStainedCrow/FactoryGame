@@ -1,10 +1,10 @@
-use std::num::NonZero;
+use std::{fmt::Debug, num::NonZero};
 
 use data::item::{
     Item, ItemCountType, ItemStack,
     item_set::{ItemSet, ItemSetTrait},
 };
-use itertools::Either;
+use itertools::{Either, Itertools};
 use middle_indices::InserterMiddleID;
 use stable_vec::StableVec;
 
@@ -18,7 +18,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone)]
-struct InserterStore<I: InserterKindTrait> {
+pub(crate) struct InserterStore<I: InserterKindTrait> {
     /// The inserter movetime in real_ticks
     // FIXME: Typing
     movetime: u16,
@@ -45,9 +45,30 @@ struct InserterState<H: Copy> {
 }
 
 #[derive(Debug, Clone, Copy)]
-enum State<H: Copy> {
+pub(super) enum State<H: Copy> {
     Outgoing(H),
     Incoming,
+}
+
+impl<I: InserterKindTrait> From<(&I, InserterRenderState<I::Hand>)>
+    for InserterRenderState<Option<ItemStack>>
+{
+    fn from((kind, state): (&I, InserterRenderState<I::Hand>)) -> Self {
+        match state {
+            InserterRenderState::WaitingForItems(hand) => {
+                InserterRenderState::WaitingForItems(kind.get_canonical_hand(hand))
+            },
+            InserterRenderState::FullAndMovingOut(hand, t) => {
+                InserterRenderState::FullAndMovingOut(kind.get_canonical_hand(hand), t)
+            },
+            InserterRenderState::WaitingForSpaceInDestination(hand) => {
+                InserterRenderState::WaitingForSpaceInDestination(kind.get_canonical_hand(hand))
+            },
+            InserterRenderState::EmptyAndMovingBack(t) => {
+                InserterRenderState::EmptyAndMovingBack(t)
+            },
+        }
+    }
 }
 
 pub enum InserterRenderState<H> {
@@ -72,8 +93,12 @@ impl<H: Copy> From<(InserterState<H>, &MonotonicPowerTick, u16)> for InserterRen
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct CanonicalInserter {
     pub middle_id: InserterMiddleID,
+    pub movetime: u16,
+    pub hand: Option<ItemStack>,
+    pub hand_size: NonZero<ItemCountType>,
 }
 
 impl<I: InserterKindTrait> InserterStore<I> {
@@ -89,8 +114,8 @@ impl<I: InserterKindTrait> InserterStore<I> {
         }
     }
 
-    // TODO: What if source == dest, then this signature will not work
-    fn update(&mut self, power_mult: PowerMult, source: &mut I::Source, dest: &mut I::Dest) {
+    // FIXME: Allow the sort of optimizations I did for Belt-Storage inserters to work!
+    pub fn update(&mut self, power_mult: PowerMult, items: &mut I::ItemProvider<'_>) {
         match self.power_timer.advance(power_mult) {
             Ok(Tick) => {},
             Err(NoTick) => {
@@ -98,54 +123,73 @@ impl<I: InserterKindTrait> InserterStore<I> {
             },
         }
 
-        let now_waiting_for_items = self.incoming_buckets.advance();
+        // FIXME: Avoid allocating here
+        let now_waiting_for_items = self.incoming_buckets.advance().collect_vec();
 
         for arrived in now_waiting_for_items {
             let id = arrived.get_id();
-            match self.kind.try_take_item(arrived) {
-                Ok(going_out) => {
+            match self.kind.try_take_item(items, arrived) {
+                Ok((going_out, new_hand)) => {
                     self.outgoing_buckets.add(going_out);
 
-                    self.inserters[id.0 as usize].state = State::Outgoing(todo!());
+                    // TODO: These writes could be non-temporal. This data will not get read or written until the game state update is complete (either for rendering or for actions)
+                    // TODO: Profile if that is even worth the trouble
+                    self.inserters[id.0 as usize].state = State::Outgoing(new_hand);
                     self.inserters[id.0 as usize].time_updated =
                         self.power_timer.get_current_real();
                 },
-                Err(()) => {
+                Err(None) => {
                     // Was added to waitlist
+                },
+                Err(Some(busy_waiting)) => {
+                    self.incoming_buckets.retry_next_tick(busy_waiting);
                 },
             }
         }
 
-        let now_going_back = self.outgoing_buckets.advance();
+        // FIXME: Avoid allocating here
+        let now_going_back = self.outgoing_buckets.advance().collect_vec();
 
         for arrived in now_going_back {
             let id = arrived.get_id();
-            match self.kind.try_insert_item(arrived) {
+            match self.kind.try_insert_item(items, arrived) {
                 Ok(going_out) => {
                     self.incoming_buckets.add(going_out);
 
+                    // TODO: These writes could be non-temporal. This data will not get read or written until the game state update is complete (either for rendering or for actions)
+                    // TODO: Profile if that is even worth the trouble
                     self.inserters[id.0 as usize].state = State::Incoming;
                     self.inserters[id.0 as usize].time_updated =
                         self.power_timer.get_current_real();
                 },
-                Err(()) => {
+                Err(None) => {
                     // Was added to waitlist
+                },
+                Err(Some(busy_waiting)) => {
+                    self.outgoing_buckets.retry_next_tick(busy_waiting);
                 },
             }
         }
     }
 
     /// The caller must first check the waitlists this inserter is attached to, to prevent long waiting inserters from misreporting!
-    fn get_state_after_checking_waitlist(
+    pub fn get_state_after_checking_waitlist(
         &self,
         id: InserterBackendID,
-    ) -> InserterRenderState<I::Hand> {
+    ) -> InserterRenderState<Option<ItemStack>> {
         let ins = self.inserters[id.0 as usize];
 
-        (ins, &self.power_timer, self.movetime).into()
+        let state = (ins, &self.power_timer, self.movetime).into();
+
+        (&self.kind, state).into()
     }
 
-    pub fn add_inserter(&mut self, inserter: CanonicalInserter) -> InserterBackendID {
+    pub fn add_inserter(
+        &mut self,
+        inserter: CanonicalInserter,
+        source: <I::ItemProvider<'_> as ItemSourceDestProvider>::SourceIndex,
+        dest: <I::ItemProvider<'_> as ItemSourceDestProvider>::DestIndex,
+    ) -> InserterBackendID {
         let middle_id_index = self.middle_ids.push(inserter.middle_id);
 
         let id = InserterBackendID(
@@ -154,7 +198,7 @@ impl<I: InserterKindTrait> InserterStore<I> {
                 .expect("More than u32::MAX inserters"),
         );
 
-        let (state, bucket, progress_along) = self.kind.get_state(inserter, id);
+        let (state, bucket, progress_along) = self.kind.get_state(inserter, id, source, dest);
         match &state {
             State::Outgoing(_) => {
                 let Either::Left(bucket) = bucket else {
@@ -199,7 +243,8 @@ impl<I: InserterKindTrait> InserterStore<I> {
             .expect("Tried to remove inserter that did not exist");
 
         if let Some(waitlist_token) = token_already_removed {
-            self.kind.get_full_from_token(middle_id, waitlist_token)
+            self.kind
+                .get_full_from_token(middle_id, self.movetime, waitlist_token)
         } else {
             match state {
                 // TODO: We should be able to calculate the bucket to avoid searching
@@ -210,7 +255,7 @@ impl<I: InserterKindTrait> InserterStore<I> {
                         .expect("Where else would it be?");
 
                     self.kind
-                        .get_full_from_bucket(middle_id, Either::Right(bucket))
+                        .get_full_from_bucket(middle_id, self.movetime, Either::Right(bucket))
                 },
                 InserterRenderState::EmptyAndMovingBack(_) => {
                     let bucket = self
@@ -219,7 +264,7 @@ impl<I: InserterKindTrait> InserterStore<I> {
                         .expect("Where else would it be?");
 
                     self.kind
-                        .get_full_from_bucket(middle_id, Either::Left(bucket))
+                        .get_full_from_bucket(middle_id, self.movetime, Either::Left(bucket))
                 },
                 _ => unreachable!(),
             }
@@ -227,35 +272,40 @@ impl<I: InserterKindTrait> InserterStore<I> {
     }
 }
 
-trait InserterKindTrait {
-    type Source: ItemSourceProvider;
-    type Dest: ItemDestProvider;
+pub trait InserterKindTrait {
+    type ItemProvider<'a>: ItemSourceDestProvider;
 
     type Hand: Copy;
 
-    type EmptyAndMovingBack: BucketInfo;
-    type FullAndGoingOut: BucketInfo;
-    type WaitingForItems: WaitlistToken;
-    type WaitingForSpaceInDestination: WaitlistToken;
+    type EmptyAndMovingBack: BucketInfo + Debug + Clone + Copy;
+    type FullAndGoingOut: BucketInfo + Debug + Clone + Copy;
+    type WaitingForItems: WaitlistToken + Debug + Clone + Copy;
+    type WaitingForSpaceInDestination: WaitlistToken + Debug + Clone + Copy;
 
     // TODO: What if something does not have a waitlist?
-    fn try_take_item(&self, arrived: Self::EmptyAndMovingBack)
-    -> Result<Self::FullAndGoingOut, ()>;
+    fn try_take_item(
+        &self,
+        items: &mut Self::ItemProvider<'_>,
+        arrived: Self::EmptyAndMovingBack,
+    ) -> Result<(Self::FullAndGoingOut, Self::Hand), Option<Self::EmptyAndMovingBack>>;
     // TODO: What if something does not have a waitlist?
     fn try_insert_item(
         &self,
+        items: &mut Self::ItemProvider<'_>,
         arrived: Self::FullAndGoingOut,
-    ) -> Result<Self::EmptyAndMovingBack, ()>;
+    ) -> Result<Self::EmptyAndMovingBack, Option<Self::FullAndGoingOut>>;
 
     fn get_full_from_token(
         &self,
         middle_id: InserterMiddleID,
+        movetime: u16,
         token: Either<Self::WaitingForItems, Self::WaitingForSpaceInDestination>,
     ) -> CanonicalInserter;
 
     fn get_full_from_bucket(
         &self,
         middle_id: InserterMiddleID,
+        movetime: u16,
         bucket: Either<Self::EmptyAndMovingBack, Self::FullAndGoingOut>,
     ) -> CanonicalInserter;
 
@@ -263,36 +313,85 @@ trait InserterKindTrait {
         &self,
         inserter: CanonicalInserter,
         id: InserterBackendID,
+        source: <Self::ItemProvider<'_> as ItemSourceDestProvider>::SourceIndex,
+        dest: <Self::ItemProvider<'_> as ItemSourceDestProvider>::DestIndex,
     ) -> (
         State<Self::Hand>,
         Either<Self::FullAndGoingOut, Self::EmptyAndMovingBack>,
         u16,
     );
+
+    fn get_canonical_hand(&self, hand: Self::Hand) -> Option<ItemStack>;
 }
 
-trait WaitlistToken {
+pub(super) trait WaitlistToken {
     fn get_kind(&self) -> !;
-}
-
-trait BucketInfo {
     fn get_id(&self) -> InserterBackendID;
 }
 
-trait ItemSourceProvider {
-    type Index;
-    type Single: ItemSourceTrait;
-
-    fn get_source(&mut self, index: Self::Index) -> &mut Self::Single;
+pub(super) trait BucketInfo {
+    fn get_id(&self) -> InserterBackendID;
 }
 
-trait ItemDestProvider {
-    type Index;
-    type Single: ItemDestTrait;
+pub trait ItemSourceDestProvider {
+    type SourceIndex;
+    type SourceSingle<'s>: ItemSourceTrait
+    where
+        Self: 's;
+    type DestIndex;
+    type DestSingle<'s>: ItemDestTrait
+    where
+        Self: 's;
 
-    fn get_dest(&mut self, index: Self::Index) -> &mut Self::Single;
+    fn get_source(&mut self, index: Self::SourceIndex) -> Self::SourceSingle<'_>;
+    fn get_dest(&mut self, index: Self::DestIndex) -> Self::DestSingle<'_>;
 }
 
-trait ItemSourceTrait {
+impl<'a, A, B> ItemSourceDestProvider for (A, B)
+where
+    A: ItemSourceProvider + 'a,
+    B: ItemDestProvider + 'a,
+{
+    type SourceIndex = A::Index;
+    type SourceSingle<'b>
+        = A::Single<'b>
+    where
+        (A, B): 'b;
+
+    type DestIndex = B::Index;
+    type DestSingle<'b>
+        = B::Single<'b>
+    where
+        (A, B): 'b;
+
+    fn get_source(&mut self, index: Self::SourceIndex) -> Self::SourceSingle<'_> {
+        self.0.get_source(index)
+    }
+
+    fn get_dest(&mut self, index: Self::DestIndex) -> Self::DestSingle<'_> {
+        self.1.get_dest(index)
+    }
+}
+
+pub trait ItemSourceProvider {
+    type Index;
+    type Single<'s>: ItemSourceTrait
+    where
+        Self: 's;
+
+    fn get_source(&mut self, index: Self::Index) -> Self::Single<'_>;
+}
+
+pub trait ItemDestProvider {
+    type Index;
+    type Single<'s>: ItemDestTrait
+    where
+        Self: 's;
+
+    fn get_dest(&mut self, index: Self::Index) -> Self::Single<'_>;
+}
+
+pub trait ItemSourceTrait {
     fn take_single_item(
         &mut self,
         item: Item,
@@ -358,13 +457,12 @@ impl<T: ItemSourceTrait> ItemSourceTrait for [T] {
                 None => {},
             }
         }
-        for source in self {}
 
         None
     }
 }
 
-trait ItemDestTrait {
+pub trait ItemDestTrait {
     fn try_put_item_stack(&mut self, stack: ItemStack) -> Result<(), ItemStack>;
 }
 

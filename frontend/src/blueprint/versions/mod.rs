@@ -2,10 +2,7 @@ mod graphical;
 mod old;
 mod v0;
 
-use std::{
-    cmp::Ordering::{Equal, Greater, Less},
-    u32,
-};
+use std::cmp::Ordering::{Equal, Greater, Less};
 
 use itertools::Itertools;
 use log::error;

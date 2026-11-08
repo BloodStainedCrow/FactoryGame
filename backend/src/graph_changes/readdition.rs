@@ -6,9 +6,8 @@ use crate::{
     AdditionResult, Backend,
     chests::{ChestBackendID, FullChestIdentifier, FullChestState},
     graph_changes::{NewChestState, NewInserterState, NewTransportLineState},
-    power_grid::inserter::{
-        FullInserterIdentifier, InserterBackendID, InserterKind, SingleInserterInfo,
-    },
+    inserter::generic::CanonicalInserter,
+    power_grid::inserter::{FullInserterIdentifier, InserterBackendID, InserterKind},
     transport_lines::{FullTransportLineIdentifier, SushiTransportLine, TransportLineBackendID},
 };
 
@@ -19,7 +18,7 @@ impl Backend {
         inserters: impl IntoIterator<
             Item = (
                 FullInserterIdentifier<'a>,
-                (SingleInserterInfo, InserterKind),
+                (CanonicalInserter, InserterKind),
                 NewInserterState,
             ),
         >,
