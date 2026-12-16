@@ -1,9 +1,9 @@
 use data::item::ItemCountType;
 
+pub use generic_2 as generic;
+
 pub mod bucket;
-pub mod generic;
-mod generic_2;
-pub mod kinds;
+pub mod generic_2;
 mod power_tick;
 mod pure;
 

@@ -5,7 +5,7 @@ use data::item::{
     item_set::{ItemSet, ItemSetTrait},
 };
 
-pub(super) trait InserterFilter: Debug + Clone {
+pub(crate) trait InserterFilter: Debug + Clone {
     type ItemIdent: Debug + Clone + Copy;
 
     fn test(&self, item: Item) -> bool;
@@ -14,7 +14,13 @@ pub(super) trait InserterFilter: Debug + Clone {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct SingleItemFilter(Item);
+pub(crate) struct SingleItemFilter(Item);
+
+impl SingleItemFilter {
+    pub fn new(item: Item) -> Self {
+        Self(item)
+    }
+}
 
 impl InserterFilter for SingleItemFilter {
     type ItemIdent = ();

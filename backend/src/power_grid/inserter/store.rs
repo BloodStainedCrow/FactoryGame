@@ -8,7 +8,10 @@ use crate::{
     RelocationInfo,
     inserter::{
         generic::{self, CanonicalInserter, InserterRenderState},
-        kinds::{pure::PureToPure, pure_to_pure_tl::PureToSushiTransportLineSingleItem},
+        generic_2::{
+            filters::SingleItemFilter,
+            impls::{SingleItem, SushiTL},
+        },
     },
     power_grid::{
         PowerGridBackendID,
@@ -20,9 +23,14 @@ use crate::{
 pub struct InserterStore {
     empty_inserters: StableVec<CanonicalInserter>,
 
-    pure_to_pure: BTreeMap<Item, BTreeMap<u16, generic::InserterStore<PureToPure>>>,
-    pure_to_sushi_single_item:
-        BTreeMap<Item, BTreeMap<u16, generic::InserterStore<PureToSushiTransportLineSingleItem>>>,
+    pure_to_pure: BTreeMap<
+        Item,
+        BTreeMap<u16, generic::InserterStore<SingleItemFilter, SingleItem, SingleItem>>,
+    >,
+    pure_to_sushi_single_item: BTreeMap<
+        Item,
+        BTreeMap<u16, generic::InserterStore<SingleItemFilter, SingleItem, SushiTL>>,
+    >,
 }
 
 impl InserterStore {
@@ -44,7 +52,7 @@ impl InserterStore {
             } => {
                 let item_list = self.pure_to_pure.entry(*item).or_default();
                 let movetime_list = item_list.entry(inserter.movetime).or_insert_with(|| {
-                    generic::InserterStore::new(PureToPure(*item), inserter.movetime)
+                    generic::InserterStore::new(SingleItemFilter::new(*item), inserter.movetime)
                 });
 
                 let id = movetime_list.add_inserter(inserter, *source, *dest);

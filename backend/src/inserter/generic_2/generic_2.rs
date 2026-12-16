@@ -8,21 +8,27 @@ use stable_vec::StableVec;
 use crate::{
     inserter::{
         bucket::Bucket,
-        generic_2::filters::InserterFilter,
+        generic_2::{
+            CanonicalInserter, InserterRenderState, ReinsertionToken, filters::InserterFilter,
+        },
         power_tick::{MonotonicPowerTick, NoTick, PowerMult, RealTick, Tick},
     },
     power_grid::inserter::InserterBackendID,
 };
 
 pub(super) trait InserterItemSource<F: InserterFilter> {
-    type Index: Debug + Clone + Copy;
+    type Kind: InserterItemSourceKind;
 
     fn try_take_all_or_wait(
         &mut self,
-        index: Self::Index,
+        index: <Self::Kind as InserterItemSourceKind>::Index,
         count: NonZero<ItemCountType>,
         filter: &F,
     ) -> Result<F::ItemIdent, bool>;
+}
+
+pub(crate) trait InserterItemSourceKind: 'static + Debug + Clone {
+    type Index: Debug + Clone + Copy + 'static;
 }
 
 // impl<F: InserterFilter, A: InserterItemSource<F>, B: InserterItemSource<F>> InserterItemSource<F>
@@ -39,59 +45,74 @@ pub(super) trait InserterItemSource<F: InserterFilter> {
 // }
 
 pub(super) trait InserterItemDest<F: InserterFilter> {
-    type Index: Debug + Clone + Copy;
+    type Kind: InserterItemDestKind;
 
     fn try_insert_all_or_wait(
         &mut self,
-        index: Self::Index,
+        index: <Self::Kind as InserterItemDestKind>::Index,
         count: NonZero<ItemCountType>,
         content: F::ItemIdent,
     ) -> Result<(), bool>;
 }
 
+pub(crate) trait InserterItemDestKind: 'static + Debug + Clone {
+    type Index: Debug + Clone + Copy + 'static;
+}
+
 #[derive(Debug, Clone)]
-struct InserterStore<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> {
+pub(crate) struct InserterStore<
+    F: InserterFilter,
+    S: InserterItemSourceKind,
+    D: InserterItemDestKind,
+> {
     /// The inserter movetime in real_ticks
     // FIXME: Typing
     movetime: u16,
 
     power_timer: MonotonicPowerTick,
 
-    hand_size: StableVec<NonZero<ItemCountType>>,
-    inserters: StableVec<InserterState<F::ItemIdent>>,
-    middle_ids: StableVec<InserterMiddleID>,
+    cold_data: StableVec<ColdData>,
+    lukewarm_data: StableVec<LukewarmData<F::ItemIdent, S::Index, D::Index>>,
 
-    incoming_buckets: Bucket<EmptyAndMovingBack<S::Index, D::Index>>,
-    outgoing_buckets: Bucket<FullAndGoingOut<S::Index, D::Index, F::ItemIdent>>,
+    incoming_buckets: Bucket<EmptyAndMovingBack>,
+    outgoing_buckets: Bucket<FullAndGoingOut<F::ItemIdent>>,
 
     filter: F,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct EmptyAndMovingBack<S, D> {
-    inserter_id: InserterBackendID,
-    source: S,
-    dest: D,
+#[derive(Debug, Clone)]
+struct ColdData {
+    middle_id: InserterMiddleID,
+}
+
+#[derive(Debug, Clone)]
+struct LukewarmData<Ident: Copy, SI: Copy, DI: Copy> {
+    state: InserterState<Ident>,
     hand_size: NonZero<ItemCountType>,
+    source: SI,
+    dest: DI,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct FullAndGoingOut<S, D, H> {
+struct EmptyAndMovingBack {
     inserter_id: InserterBackendID,
-    source: S,
-    dest: D,
-    hand_size: NonZero<ItemCountType>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FullAndGoingOut<H> {
+    inserter_id: InserterBackendID,
     content: H,
 }
 
-impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> InserterStore<F, S, D> {
+impl<F: InserterFilter, SK: InserterItemSourceKind, DK: InserterItemDestKind>
+    InserterStore<F, SK, DK>
+{
     pub fn new(filter: F, movetime: u16) -> Self {
         Self {
             movetime,
             power_timer: MonotonicPowerTick::default(),
-            inserters: StableVec::new(),
-            hand_size: StableVec::new(),
-            middle_ids: StableVec::new(),
+            cold_data: StableVec::new(),
+            lukewarm_data: StableVec::new(),
             incoming_buckets: Bucket::new(movetime.into()),
             outgoing_buckets: Bucket::new(movetime.into()),
 
@@ -100,7 +121,11 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
     }
 
     // Note: This is more conceptual than inteded to be used, since if S == D this signature will not work!
-    fn update(&mut self, power_mult: PowerMult, source: &mut S, dest: &mut D) {
+    fn update<S, D>(&mut self, power_mult: PowerMult, source: &mut S, dest: &mut D)
+    where
+        S: InserterItemSource<F, Kind = SK>,
+        D: InserterItemDest<F, Kind = DK>,
+    {
         match self.power_timer.advance(power_mult) {
             Ok(Tick) => {},
             Err(NoTick) => {
@@ -112,21 +137,18 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
 
         for arrived in now_waiting_for_items {
             let id = arrived.inserter_id;
-            match source.try_take_all_or_wait(arrived.source, arrived.hand_size, &self.filter) {
+            let data = &mut self.lukewarm_data[id.0 as usize];
+            match source.try_take_all_or_wait(data.source, data.hand_size, &self.filter) {
                 Ok(content) => {
                     self.outgoing_buckets.add(FullAndGoingOut {
                         inserter_id: id,
-                        source: arrived.source,
-                        dest: arrived.dest,
-                        hand_size: arrived.hand_size,
                         content,
                     });
 
                     // TODO: These writes could be non-temporal. This data will not get read or written until the game state update is complete (either for rendering or for actions)
                     // TODO: Profile if that is even worth the trouble
-                    self.inserters[id.0 as usize].state = State::Outgoing(content);
-                    self.inserters[id.0 as usize].time_updated =
-                        self.power_timer.get_current_real();
+                    data.state.state = State::Outgoing(content);
+                    data.state.time_updated = self.power_timer.get_current_real();
                 },
                 Err(added_to_waitlist) => {
                     if !added_to_waitlist {
@@ -141,20 +163,16 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
 
         for arrived in now_going_back {
             let id = arrived.inserter_id;
-            match dest.try_insert_all_or_wait(arrived.dest, arrived.hand_size, arrived.content) {
+            let data = &mut self.lukewarm_data[id.0 as usize];
+            match dest.try_insert_all_or_wait(data.dest, data.hand_size, arrived.content) {
                 Ok(()) => {
-                    self.incoming_buckets.add(EmptyAndMovingBack {
-                        inserter_id: id,
-                        source: arrived.source,
-                        dest: arrived.dest,
-                        hand_size: arrived.hand_size,
-                    });
+                    self.incoming_buckets
+                        .add(EmptyAndMovingBack { inserter_id: id });
 
                     // TODO: These writes could be non-temporal. This data will not get read or written until the game state update is complete (either for rendering or for actions)
                     // TODO: Profile if that is even worth the trouble
-                    self.inserters[id.0 as usize].state = State::Incoming;
-                    self.inserters[id.0 as usize].time_updated =
-                        self.power_timer.get_current_real();
+                    data.state.state = State::Incoming;
+                    data.state.time_updated = self.power_timer.get_current_real();
                 },
                 Err(added_to_waitlist) => {
                     if !added_to_waitlist {
@@ -169,19 +187,20 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
     pub fn get_state_after_checking_waitlist(
         &self,
         id: InserterBackendID,
-    ) -> InserterRenderState<ItemStack> {
-        let ins = self.inserters[id.0 as usize];
-        let hand_size = self.hand_size[id.0 as usize];
+    ) -> InserterRenderState<Option<ItemStack>> {
+        let data = &self.lukewarm_data[id.0 as usize];
+        let ins = data.state;
+        let hand_size = data.hand_size;
 
         let state: InserterRenderState<F::ItemIdent> =
             (ins, &self.power_timer, self.movetime).into();
 
         match state {
             InserterRenderState::FullAndMovingOut(h, t) => InserterRenderState::FullAndMovingOut(
-                ItemStack {
+                Some(ItemStack {
                     item: self.filter.from_data(h),
                     count: hand_size,
-                },
+                }),
                 t,
             ),
             InserterRenderState::EmptyAndMovingBack(t) => {
@@ -195,10 +214,12 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
     pub fn add_inserter(
         &mut self,
         inserter: CanonicalInserter,
-        source: S::Index,
-        dest: D::Index,
+        source: SK::Index,
+        dest: DK::Index,
     ) -> InserterBackendID {
-        let middle_id_index = self.middle_ids.push(inserter.middle_id);
+        let middle_id_index = self.cold_data.push(ColdData {
+            middle_id: inserter.middle_id,
+        });
 
         let id = InserterBackendID(
             middle_id_index
@@ -209,26 +230,24 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
         // TODO: Add in the correct place instead of discarding items and movement
         let progress_along = 0;
         self.incoming_buckets.add_at(
-            EmptyAndMovingBack {
-                inserter_id: id,
-                source,
-                dest,
-                hand_size: inserter.hand_size,
-            },
+            EmptyAndMovingBack { inserter_id: id },
             progress_along.into(),
         );
 
-        let index = self.inserters.push(InserterState {
-            time_updated: self
-                .power_timer
-                .get_current_real()
-                .move_back_in_time(progress_along),
-            state: State::Incoming,
+        let index = self.lukewarm_data.push(LukewarmData {
+            state: InserterState {
+                time_updated: self
+                    .power_timer
+                    .get_current_real()
+                    .move_back_in_time(progress_along),
+                state: State::Incoming,
+            },
+            hand_size: inserter.hand_size,
+            source,
+            dest,
         });
-        let hand_size_index = self.hand_size.push(inserter.hand_size);
 
         assert_eq!(index, middle_id_index);
-        assert_eq!(index, hand_size_index);
 
         id
     }
@@ -236,54 +255,77 @@ impl<F: InserterFilter, S: InserterItemSource<F>, D: InserterItemDest<F>> Insert
     pub fn remove_inserter(
         &mut self,
         id: InserterBackendID,
-        // token_already_removed: Option<Either<WaitingForItems, WaitingForSpaceInDestination>>,
+        token_already_removed: Option<!>,
     ) -> CanonicalInserter {
         let state = self.get_state_after_checking_waitlist(id);
-        let _inserter = self
-            .inserters
+        let LukewarmData {
+            state: _,
+            hand_size,
+            source: _,
+            dest: _,
+        } = self
+            .lukewarm_data
             .remove(id.0 as usize)
             .expect("Tried to remove inserter that did not exist");
-        let middle_id = self
-            .middle_ids
+
+        let ColdData { middle_id } = self
+            .cold_data
             .remove(id.0 as usize)
             .expect("Tried to remove inserter that did not exist");
 
-        todo!()
-        // if let Some(waitlist_token) = token_already_removed {
-        //     self.kind
-        //         .get_full_from_token(middle_id, self.movetime, waitlist_token)
-        // } else {
-        //     match state {
-        //         // TODO: We should be able to calculate the bucket to avoid searching
-        //         InserterRenderState::FullAndMovingOut(_, _) => {
-        //             let bucket = self
-        //                 .outgoing_buckets
-        //                 .remove_first(|b| b.inserter_id == id)
-        //                 .expect("Where else would it be?");
+        let hand = if let Some(waitlist_token) = token_already_removed {
+            waitlist_token
+        } else {
+            match state {
+                // TODO: We should be able to calculate the bucket to avoid searching
+                InserterRenderState::FullAndMovingOut(_, _) => {
+                    let bucket = self
+                        .outgoing_buckets
+                        .remove_first(|b| b.inserter_id == id)
+                        .expect("Where else would it be?");
 
-        //             self.kind
-        //                 .get_full_from_bucket(middle_id, self.movetime, Either::Right(bucket))
-        //         },
-        //         InserterRenderState::EmptyAndMovingBack(_) => {
-        //             let bucket = self
-        //                 .incoming_buckets
-        //                 .remove_first(|b| b.inserter_id == id)
-        //                 .expect("Where else would it be?");
+                    Some(ItemStack {
+                        item: self.filter.from_data(bucket.content),
+                        count: hand_size,
+                    })
+                },
+                InserterRenderState::EmptyAndMovingBack(_) => {
+                    let _bucket = self
+                        .incoming_buckets
+                        .remove_first(|b| b.inserter_id == id)
+                        .expect("Where else would it be?");
 
-        //             self.kind
-        //                 .get_full_from_bucket(middle_id, self.movetime, Either::Left(bucket))
-        //         },
-        //         _ => unreachable!(),
-        //     }
-        // }
+                    None
+                },
+                _ => unreachable!(),
+            }
+        };
+
+        CanonicalInserter {
+            middle_id,
+            movetime: self.movetime,
+            hand,
+            hand_size,
+        }
     }
-}
 
-pub enum InserterRenderState<Hand> {
-    WaitingForItems(Hand),
-    FullAndMovingOut(Hand, f32),
-    WaitingForSpaceInDestination(Hand),
-    EmptyAndMovingBack(f32),
+    fn reinsert_waitlist_token(&mut self, token: ReinsertionToken) {
+        match token.dir {
+            super::WaitlistDir::WaitingForItems => {
+                // This is now full
+                self.outgoing_buckets.add(FullAndGoingOut {
+                    inserter_id: token.inserter_id,
+                    content: self.filter.into_data(token.item),
+                });
+            },
+            super::WaitlistDir::WaitingForSpace => {
+                // This is now empty
+                self.incoming_buckets.add(EmptyAndMovingBack {
+                    inserter_id: token.inserter_id,
+                });
+            },
+        }
+    }
 }
 
 impl<H: Copy> From<(InserterState<H>, &MonotonicPowerTick, u16)> for InserterRenderState<H> {
@@ -315,12 +357,4 @@ struct InserterState<H: Copy> {
 pub(super) enum State<H: Copy> {
     Outgoing(H),
     Incoming,
-}
-
-#[derive(Debug, Clone)]
-pub struct CanonicalInserter {
-    pub middle_id: InserterMiddleID,
-    pub movetime: u16,
-    pub hand: Option<ItemStack>,
-    pub hand_size: NonZero<ItemCountType>,
 }
