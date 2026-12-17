@@ -1,5 +1,6 @@
 use crate::{
     inserter::generic_2::{
+        ItemDest, ItemSource,
         filters::InserterFilter,
         generic_2::{
             InserterItemDest, InserterItemDestKind, InserterItemSource, InserterItemSourceKind,
@@ -13,10 +14,50 @@ pub struct SingleItem;
 
 impl InserterItemSourceKind for SingleItem {
     type Index = SingleItemSlotIndex;
+
+    fn matches(source: ItemSource) -> bool {
+        match source {
+            // FIXME: Do I need to match the item?
+            ItemSource::Single(_, _) => true,
+
+            _ => false,
+        }
+    }
 }
 
 impl InserterItemDestKind for SingleItem {
     type Index = SingleItemSlotIndex;
+
+    fn matches(dest: ItemDest) -> bool {
+        match dest {
+            // FIXME: Do I need to match the item?
+            ItemDest::Single(_, _) => true,
+
+            _ => false,
+        }
+    }
+}
+
+impl TryFrom<ItemSource> for SingleItemSlotIndex {
+    type Error = ();
+
+    fn try_from(value: ItemSource) -> Result<Self, Self::Error> {
+        match value {
+            ItemSource::Single(_, single_item_slot_index) => Ok(single_item_slot_index),
+            _ => Err(()),
+        }
+    }
+}
+
+impl TryFrom<ItemDest> for SingleItemSlotIndex {
+    type Error = ();
+
+    fn try_from(value: ItemDest) -> Result<Self, Self::Error> {
+        match value {
+            ItemDest::Single(_, single_item_slot_index) => Ok(single_item_slot_index),
+            _ => Err(()),
+        }
+    }
 }
 
 impl<F: InserterFilter> InserterItemSource<F> for SingleItemSlice<'_> {

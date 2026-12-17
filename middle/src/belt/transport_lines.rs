@@ -5,7 +5,7 @@ use backend::{
 use data::item::item_set::ItemSet;
 use middle_indices::{BeltTileMiddleID, InserterMiddleID, TransportLineMiddleID};
 
-use crate::Middle;
+use crate::{Middle, inserter::conn::Container};
 
 #[derive(Debug, Clone)]
 pub struct TransportLineInfo {
@@ -176,7 +176,15 @@ impl Middle {
             .extend(connected_inserters);
 
         if self.transport_line_list[front.0 as usize].inferred_items != inferred_items {
-            todo!("Graph updates")
+            let mut new_items = self.transport_line_list[front.0 as usize]
+                .inferred_items
+                .clone();
+            new_items.union(&inferred_items);
+            self.apply_effect_of_new_content(
+                Container::TransportLine { id: front },
+                new_items,
+                backend,
+            );
         }
 
         // FIXME: Backend merge

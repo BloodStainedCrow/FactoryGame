@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc bf13d738b1efe3dd1d00e89b6cc1dcfa9bb99c1e09acb067de3195ea190e186a # shrinks to ([0, 1], [0, 1])
 cc 9f32e9d2576c20d950b6228047b06f4d26fbfc1e10262b44b7189cdece087aab # shrinks to ([0, 1], [0, 1])
+cc 0dfaf19d72e19e157d7d34073c6835b55cd463064317f8e33a91cfcaab321523 # shrinks to ([1, 0], [0, 1])

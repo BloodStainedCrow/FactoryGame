@@ -28,7 +28,7 @@ pub struct FullTransportLineIdentifier<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TransportLineBackendID(u32);
+pub struct TransportLineBackendID(pub(crate) u32);
 
 impl TransportLineStore {
     pub fn new() -> Self {

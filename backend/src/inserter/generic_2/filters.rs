@@ -5,12 +5,16 @@ use data::item::{
     item_set::{ItemSet, ItemSetTrait},
 };
 
-pub(crate) trait InserterFilter: Debug + Clone {
-    type ItemIdent: Debug + Clone + Copy;
+use crate::inserter::generic_2::ItemFilter;
+
+pub(crate) trait InserterFilter: Debug + Clone + Send + Sync + 'static {
+    type ItemIdent: Debug + Clone + Copy + Send + Sync;
 
     fn test(&self, item: Item) -> bool;
     fn into_data(&self, item: Item) -> Self::ItemIdent;
     fn from_data(&self, data: Self::ItemIdent) -> Item;
+
+    fn matches(&self, filter: &ItemFilter) -> bool;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -37,6 +41,10 @@ impl InserterFilter for SingleItemFilter {
     fn from_data(&self, (): Self::ItemIdent) -> Item {
         self.0
     }
+
+    fn matches(&self, filter: &ItemFilter) -> bool {
+        *filter == ItemFilter::Single(self.0)
+    }
 }
 
 impl InserterFilter for ItemSet {
@@ -52,5 +60,12 @@ impl InserterFilter for ItemSet {
 
     fn from_data(&self, data: Self::ItemIdent) -> Item {
         data
+    }
+
+    fn matches(&self, filter: &ItemFilter) -> bool {
+        match filter {
+            ItemFilter::Single(_) => false,
+            ItemFilter::Multi(item_set) => item_set == self,
+        }
     }
 }

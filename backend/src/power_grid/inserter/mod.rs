@@ -1,18 +1,19 @@
 use std::num::NonZero;
 
-use data::item::{Item, ItemCountType, ItemStack, item_set::ItemSet};
+use data::item::{ItemCountType, ItemStack, item_set::ItemSet};
 use itertools::Itertools;
 use middle_indices::InserterMiddleID;
 
 use crate::{
     AdditionResult, Backend,
-    inserter::generic::{CanonicalInserter, InserterRenderState},
+    inserter::{
+        generic::{CanonicalInserter, InserterRenderState},
+        generic_2::{ItemDest, ItemFilter, ItemSource},
+    },
     power_grid::{
         PowerGridBackendID,
         inserter::conn::{BackendInserterConnection, InserterConnection},
     },
-    slot_arenas::item_arena::SingleItemSlotIndex,
-    transport_lines::{BeltLenType, TransportLineBackendID},
 };
 
 pub mod conn;
@@ -151,57 +152,12 @@ impl Backend {
 #[derive(Debug)]
 pub enum InserterKind {
     EmptyInserter {},
-
-    OneToOneSingleItem {
-        item: Item,
-        source: SingleItemSlotIndex,
-        dest: SingleItemSlotIndex,
+    Other {
+        filter: ItemFilter,
+        source: ItemSource,
+        dest: ItemDest,
         movetime: u16,
     },
-
-    SushiToSushiSingleItem {
-        item: Item,
-        source: TransportLineBackendID,
-        source_pos: BeltLenType,
-        dest: TransportLineBackendID,
-        dest_pos: BeltLenType,
-        movetime: u16,
-    },
-
-    PureBeltToOneSingleItem {
-        item: Item,
-        source: u32,
-        dest: u32,
-        movetime: u16,
-    },
-
-    OneToPureBeltSingleItem {
-        item: Item,
-        source: u32,
-        dest: u32,
-        movetime: u16,
-    },
-
-    SushiBeltToSushiChestSingleItem {
-        item: Item,
-        source_belt: TransportLineBackendID,
-        dest_chest: u32,
-    },
-    SushiChestToSushiBeltSingleItem {
-        item: Item,
-        source_chest: u32,
-        dest_belt: TransportLineBackendID,
-    },
-    // SushiBeltToPureChestSingleItem {
-    //     item: Item,
-    //     source_belt: TransportLineBackendID,
-    //     dest_chest: SingleItemSlotIndex,
-    // },
-    // PureChestToSushiBeltSingleItem {
-    //     item: Item,
-    //     source_chest: SingleItemSlotIndex,
-    //     dest_belt: TransportLineBackendID,
-    // },
 }
 
 impl InserterKind {
@@ -227,90 +183,41 @@ impl InserterKind {
             Option<BackendInserterConnection>,
         ),
     ) -> Self {
-        match inferred_items.is_pure() {
-            Ok(item) => match (
-                BackendInserterConnection::get_list_entries(source, inferred_items)
-                    .collect_vec()
-                    .as_slice(),
-                dest.map(|dest| dest.get_list_entry(inferred_items)),
-            ) {
-                ([], _) => unreachable!(),
-                ([source_conn], dest_conn) => match (source_conn, dest_conn) {
-                    (_, None) => Self::EmptyInserter {},
+        let Some(dest) = dest else {
+            return Self::EmptyInserter {};
+        };
 
-                    (
-                        InserterConnection::PureChest {
-                            item: source_item,
-                            index: source_index,
-                        },
-                        Some(InserterConnection::PureChest {
-                            item: dest_item,
-                            index: dest_index,
-                        }),
-                    ) => {
-                        assert_eq!(*source_item, item);
-                        assert_eq!(dest_item, item);
+        let filter = match inferred_items.is_pure() {
+            Ok(item) => ItemFilter::Single(item),
+            Err(Some(_)) => ItemFilter::Multi(inferred_items.clone()),
+            Err(None) => return Self::EmptyInserter {},
+        };
 
-                        Self::OneToOneSingleItem {
-                            item,
-                            source: *source_index,
-                            dest: dest_index,
-                            movetime,
-                        }
-                    },
-                    (
-                        InserterConnection::PureChest { .. },
-                        Some(InserterConnection::SushiChest { .. }),
-                    ) => todo!(),
-                    (
-                        InserterConnection::SushiChest { .. },
-                        Some(InserterConnection::PureChest { .. }),
-                    ) => todo!(),
-                    (
-                        InserterConnection::SushiChest { .. },
-                        Some(InserterConnection::SushiChest { .. }),
-                    ) => todo!(),
-                    (
-                        InserterConnection::SushiBelt {
-                            id: source,
-                            pos: source_pos,
-                        },
-                        Some(InserterConnection::SushiBelt {
-                            id: dest,
-                            pos: dest_pos,
-                        }),
-                    ) => Self::SushiToSushiSingleItem {
-                        item,
-                        source: *source,
-                        source_pos: *source_pos,
-                        dest,
-                        dest_pos,
-                        movetime,
-                    },
-                    (
-                        InserterConnection::SushiBelt { id, .. },
-                        Some(InserterConnection::SushiChest { index }),
-                    ) => Self::SushiBeltToSushiChestSingleItem {
-                        item,
-                        source_belt: *id,
-                        dest_chest: index,
-                    },
-                    (
-                        InserterConnection::SushiChest { index, .. },
-                        Some(InserterConnection::SushiBelt { id, .. }),
-                    ) => Self::SushiChestToSushiBeltSingleItem {
-                        item,
-                        source_chest: *index,
-                        dest_belt: id,
-                    },
-
-                    c => todo!("{c:?}"),
-                },
-
-                _ => todo!(),
+        let source = match BackendInserterConnection::get_list_entries(source, inferred_items)
+            .collect_vec()
+            .as_slice()
+        {
+            [] => unreachable!(),
+            [single_source] => match single_source {
+                InserterConnection::PureChest { item, index } => ItemSource::Single(*item, *index),
+                InserterConnection::SushiChest { index } => ItemSource::SushiChest(*index),
+                InserterConnection::SushiBelt { id, pos } => ItemSource::SushiLine(*id, *pos),
             },
-            Err(None) => Self::EmptyInserter {},
-            Err(_) => todo!("Sushi"),
+
+            _ => todo!("Multi Source"),
+        };
+
+        let dest = match dest.get_list_entry(inferred_items) {
+            InserterConnection::PureChest { item, index } => ItemDest::Single(item, index),
+            InserterConnection::SushiChest { index } => ItemDest::SushiChest(index),
+            InserterConnection::SushiBelt { id, pos } => ItemDest::SushiLine(id, pos),
+        };
+
+        Self::Other {
+            filter,
+            source,
+            dest,
+            movetime,
         }
     }
 }

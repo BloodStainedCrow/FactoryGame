@@ -6,10 +6,12 @@ use middle_indices::InserterMiddleID;
 use stable_vec::StableVec;
 
 use crate::{
+    RelocationInfo,
     inserter::{
         bucket::Bucket,
         generic_2::{
-            CanonicalInserter, InserterRenderState, ReinsertionToken, filters::InserterFilter,
+            CanonicalInserter, InserterRenderState, ItemDest, ItemFilter, ItemSource,
+            ReinsertionToken, filters::InserterFilter,
         },
         power_tick::{MonotonicPowerTick, NoTick, PowerMult, RealTick, Tick},
     },
@@ -28,7 +30,9 @@ pub(super) trait InserterItemSource<F: InserterFilter> {
 }
 
 pub(crate) trait InserterItemSourceKind: 'static + Debug + Clone {
-    type Index: Debug + Clone + Copy + 'static;
+    type Index: Debug + Clone + Copy + TryFrom<ItemSource, Error: Debug> + Send + Sync + 'static;
+
+    fn matches(source: ItemSource) -> bool;
 }
 
 // impl<F: InserterFilter, A: InserterItemSource<F>, B: InserterItemSource<F>> InserterItemSource<F>
@@ -56,7 +60,9 @@ pub(super) trait InserterItemDest<F: InserterFilter> {
 }
 
 pub(crate) trait InserterItemDestKind: 'static + Debug + Clone {
-    type Index: Debug + Clone + Copy + 'static;
+    type Index: Debug + Clone + Copy + TryFrom<ItemDest, Error: Debug> + Send + Sync + 'static;
+
+    fn matches(dest: ItemDest) -> bool;
 }
 
 #[derive(Debug, Clone)]
@@ -328,6 +334,65 @@ impl<F: InserterFilter, SK: InserterItemSourceKind, DK: InserterItemDestKind>
     }
 }
 
+impl<F: InserterFilter, S: InserterItemSourceKind, D: InserterItemDestKind> InserterStoreTrait
+    for InserterStore<F, S, D>
+{
+    fn add_inserter_erased(
+        &mut self,
+        inserter: CanonicalInserter,
+        source: ItemSource,
+        dest: ItemDest,
+    ) -> InserterBackendID {
+        self.add_inserter(
+            inserter,
+            source
+                .try_into()
+                .expect("Failed to convert item conn to correct index"),
+            dest.try_into()
+                .expect("Failed to convert item conn to correct index"),
+        )
+    }
+
+    fn get_inserter_state_erased(
+        &self,
+        id: InserterBackendID,
+    ) -> InserterRenderState<Option<ItemStack>> {
+        self.get_state_after_checking_waitlist(id)
+    }
+
+    fn remove_inserter_erased(
+        &mut self,
+        id: InserterBackendID,
+        token_already_removed: Option<!>,
+    ) -> CanonicalInserter {
+        self.remove_inserter(id, token_already_removed)
+    }
+
+    fn matches(
+        &self,
+        movetime: u16,
+        filter: &ItemFilter,
+        source: ItemSource,
+        dest: ItemDest,
+    ) -> bool {
+        self.movetime == movetime
+            && self.filter.matches(filter)
+            && S::matches(source)
+            && D::matches(dest)
+    }
+
+    fn clone_erased(&self) -> Box<dyn InserterStoreTrait> {
+        Box::new(self.clone())
+    }
+
+    fn merge_erased(
+        &mut self,
+        other: Box<dyn InserterStoreTrait>,
+    ) -> Vec<RelocationInfo<InserterMiddleID, InserterBackendID>> {
+        todo!("MERGE")
+    }
+}
+
 impl<H: Copy> From<(InserterState<H>, &MonotonicPowerTick, u16)> for InserterRenderState<H> {
     fn from((state, current_time, movetime): (InserterState<H>, &MonotonicPowerTick, u16)) -> Self {
         let time_passed = current_time.time_since(state.time_updated);
@@ -357,4 +422,40 @@ struct InserterState<H: Copy> {
 pub(super) enum State<H: Copy> {
     Outgoing(H),
     Incoming,
+}
+
+pub(crate) trait InserterStoreTrait: Debug + Send + Sync {
+    fn add_inserter_erased(
+        &mut self,
+        inserter: CanonicalInserter,
+        source: ItemSource,
+        dest: ItemDest,
+    ) -> InserterBackendID;
+
+    fn get_inserter_state_erased(
+        &self,
+        id: InserterBackendID,
+    ) -> InserterRenderState<Option<ItemStack>>;
+
+    fn remove_inserter_erased(
+        &mut self,
+        id: InserterBackendID,
+        token_already_removed: Option<!>,
+    ) -> CanonicalInserter;
+
+    fn matches(
+        &self,
+        movetime: u16,
+        filter: &ItemFilter,
+        source: ItemSource,
+        dest: ItemDest,
+    ) -> bool;
+
+    fn clone_erased(&self) -> Box<dyn InserterStoreTrait>;
+
+    #[must_use]
+    fn merge_erased(
+        &mut self,
+        other: Box<dyn InserterStoreTrait>,
+    ) -> Vec<RelocationInfo<InserterMiddleID, InserterBackendID>>;
 }

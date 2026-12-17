@@ -2,12 +2,13 @@ use stable_vec::StableVec;
 
 use crate::{
     inserter::generic_2::{
+        ItemDest, ItemSource,
         filters::InserterFilter,
         generic_2::{
             InserterItemDest, InserterItemDestKind, InserterItemSource, InserterItemSourceKind,
         },
     },
-    transport_lines::{BeltLenType, SushiTransportLine},
+    transport_lines::{BeltLenType, SushiTransportLine, TransportLineBackendID},
 };
 
 struct PureTransportLines<'a> {
@@ -19,11 +20,29 @@ struct PureTransportLines<'a> {
 pub struct PureTL;
 
 impl InserterItemSourceKind for PureTL {
-    type Index = (u32, BeltLenType);
+    type Index = (TransportLineBackendID, BeltLenType);
+
+    fn matches(source: ItemSource) -> bool {
+        match source {
+            // FIXME: Do I need to match the item?
+            ItemSource::PureLine(_, _, _) => true,
+
+            _ => false,
+        }
+    }
 }
 
 impl InserterItemDestKind for PureTL {
-    type Index = (u32, BeltLenType);
+    type Index = (TransportLineBackendID, BeltLenType);
+
+    fn matches(dest: ItemDest) -> bool {
+        match dest {
+            // FIXME: Do I need to match the item?
+            ItemDest::PureLine(_, _, _) => true,
+
+            _ => false,
+        }
+    }
 }
 
 impl<F: InserterFilter> InserterItemSource<F> for PureTransportLines<'_> {
@@ -35,7 +54,7 @@ impl<F: InserterFilter> InserterItemSource<F> for PureTransportLines<'_> {
         count: std::num::NonZero<data::item::ItemCountType>,
         filter: &F,
     ) -> Result<F::ItemIdent, bool> {
-        let line = &mut self.lines[line as usize];
+        let line = &mut self.lines[line.0 as usize];
 
         todo!()
     }
@@ -50,7 +69,7 @@ impl<F: InserterFilter> InserterItemDest<F> for PureTransportLines<'_> {
         count: std::num::NonZero<data::item::ItemCountType>,
         content: <F as InserterFilter>::ItemIdent,
     ) -> Result<(), bool> {
-        let line = &mut self.lines[line as usize];
+        let line = &mut self.lines[line.0 as usize];
 
         todo!()
     }

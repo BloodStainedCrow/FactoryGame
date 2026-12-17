@@ -1,11 +1,18 @@
 use std::num::NonZero;
 
+use data::item::item_set::ItemSet;
 use data::item::{Item, ItemCountType, ItemStack};
 use middle_indices::InserterMiddleID;
 
 pub(crate) use generic_2::InserterStore;
+pub(crate) use generic_2::InserterStoreTrait;
+pub(crate) use generic_2::{InserterItemDestKind, InserterItemSourceKind};
 
-use crate::power_grid::inserter::InserterBackendID;
+use crate::{
+    power_grid::inserter::InserterBackendID,
+    slot_arenas::item_arena::SingleItemSlotIndex,
+    transport_lines::{BeltLenType, TransportLineBackendID},
+};
 
 pub(crate) mod filters;
 mod generic_2;
@@ -36,4 +43,26 @@ struct ReinsertionToken {
 enum WaitlistDir {
     WaitingForItems,
     WaitingForSpace,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ItemSource {
+    Single(Item, SingleItemSlotIndex),
+    SushiChest(u32),
+    SushiLine(TransportLineBackendID, BeltLenType),
+    PureLine(Item, TransportLineBackendID, BeltLenType),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ItemDest {
+    Single(Item, SingleItemSlotIndex),
+    SushiChest(u32),
+    SushiLine(TransportLineBackendID, BeltLenType),
+    PureLine(Item, TransportLineBackendID, BeltLenType),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ItemFilter {
+    Single(Item),
+    Multi(ItemSet),
 }

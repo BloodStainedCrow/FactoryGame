@@ -32,7 +32,7 @@ pub enum Conn {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Container {
+pub(crate) enum Container {
     Chest { id: ChestMiddleID },
     TransportLine { id: TransportLineMiddleID },
 }
@@ -157,6 +157,161 @@ impl Middle {
             &mut container_changes,
             &mut edge_changes,
         );
+
+        if !container_changes.is_empty() || !edge_changes.is_empty() {
+            let inserter_changes = edge_changes
+                .iter()
+                .filter_map(|(edge, items)| match edge {
+                    Edge::Inserter { id } => Some((id, items)),
+                    _ => None,
+                })
+                .map(|(ins_id, new_items)| {
+                    let ins = &self.inserter_list[ins_id.0 as usize];
+
+                    let sources = ins
+                        .sources
+                        .map(|slot| slot.map(|conn| self.get_backend_conn(conn)));
+
+                    (
+                        FullInserterIdentifier {
+                            grid: self.power_grid_list[ins.power_grid_id.0 as usize].backend_id,
+                            inserter_id: ins.backend_id,
+                            inferred_items: &ins.inferred_items,
+                            source: sources,
+                            dest: ins.dest.map(|dest| self.get_backend_conn(dest)),
+                            movetime: ins.movetime,
+                        },
+                        NewInserterState {
+                            middle_id: *ins_id,
+                            inferred_items: new_items.clone(),
+                        },
+                    )
+                })
+                .collect();
+
+            let chest_changes = container_changes
+                .iter()
+                .filter_map(|(container, items)| match container {
+                    Container::Chest { id } => Some((id, items)),
+                    _ => None,
+                })
+                .map(|(chest_id, new_items)| {
+                    let chest = &self.chest_list[chest_id.0 as usize];
+
+                    (
+                        FullChestIdentifier {
+                            items: &chest.inferred_items,
+                            id: chest.backend_id,
+                        },
+                        NewChestState {
+                            middle_id: *chest_id,
+                            inferred_items: new_items.clone(),
+                        },
+                    )
+                })
+                .collect();
+
+            let belt_changes = container_changes
+                .iter()
+                .filter_map(|(container, items)| match container {
+                    Container::TransportLine { id } => Some((id, items)),
+                    _ => None,
+                })
+                .map(|(tl_id, new_items)| {
+                    let tl = &self.transport_line_list[tl_id.0 as usize];
+
+                    (
+                        FullTransportLineIdentifier {
+                            items: &tl.inferred_items,
+                            id: tl.backend_id,
+                        },
+                        NewTransportLineState {
+                            middle_id: *tl_id,
+                            inferred_items: new_items.clone(),
+                        },
+                    )
+                })
+                .collect();
+
+            let res = backend.apply_graph_changes(GraphChanges {
+                chest_changes,
+                inserter_changes,
+                transport_line_changes: belt_changes,
+            });
+
+            for (res, new_state) in res.chest_updates {
+                match res {
+                    backend::AdditionResult::Added {
+                        new_id,
+                        relocations,
+                    } => {
+                        if !relocations.is_empty() {
+                            todo!("Apply relocations")
+                        }
+
+                        let middle_id = new_state.middle_id;
+
+                        self.chest_list[middle_id.0 as usize].backend_id = new_id;
+                        self.chest_list[middle_id.0 as usize].inferred_items =
+                            new_state.inferred_items;
+                    },
+                    backend::AdditionResult::Failed { info: _ } => unreachable!(),
+                }
+            }
+
+            for (res, new_state) in res.transport_lines_updates {
+                match res {
+                    backend::AdditionResult::Added {
+                        new_id,
+                        relocations,
+                    } => {
+                        if !relocations.is_empty() {
+                            todo!("Apply relocations")
+                        }
+
+                        let middle_id = new_state.middle_id;
+
+                        self.transport_line_list[middle_id.0 as usize].backend_id = new_id;
+                        self.transport_line_list[middle_id.0 as usize].inferred_items =
+                            new_state.inferred_items;
+                    },
+                    backend::AdditionResult::Failed { info: _ } => unreachable!(),
+                }
+            }
+
+            for (res, new_state) in res.inserter_updates {
+                match res {
+                    backend::AdditionResult::Added {
+                        new_id,
+                        relocations,
+                    } => {
+                        if !relocations.is_empty() {
+                            todo!("Apply relocations")
+                        }
+
+                        let middle_id = new_state.middle_id;
+
+                        self.inserter_list[middle_id.0 as usize].backend_id = new_id;
+                        self.inserter_list[middle_id.0 as usize].inferred_items =
+                            new_state.inferred_items;
+                    },
+                    backend::AdditionResult::Failed { info: _ } => unreachable!(),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn apply_effect_of_new_content(
+        &mut self,
+        container: Container,
+        new_content: ItemSet,
+        backend: &mut Backend,
+    ) {
+        let mut container_changes: BTreeMap<Container, ItemSet> = BTreeMap::new();
+        container_changes.insert(container, new_content);
+        let mut edge_changes: BTreeMap<Edge, ItemSet> = BTreeMap::new();
+
+        self.container_content_has_changed(container, &mut container_changes, &mut edge_changes);
 
         if !container_changes.is_empty() || !edge_changes.is_empty() {
             let inserter_changes = edge_changes
