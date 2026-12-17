@@ -7,6 +7,7 @@ edition = "2024"
 bitvec = { version = "1.0.1", features = ["serde"], default-features = false }
 data = { path = "../data" }
 itertools = "0.14.0"
+log = "0.4"
 stable-vec = "0.4.3"
 static_assertions = "1.1.0"
 middle_indices = { path = "../middle_indices" }

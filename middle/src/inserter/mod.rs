@@ -224,6 +224,15 @@ impl Middle {
             assert!(transfer.sources.is_some() || transfer.dest.is_some());
             let info = self.inserter_list.remove(transfer.id.0 as usize).unwrap();
 
+            log::trace!(
+                "handle_inserter_transfer: id={:?} backend_id={:?} old_sources={:?} old_dest={:?} inferred={:?}",
+                transfer.id,
+                info.backend_id,
+                info.sources,
+                info.dest,
+                info.inferred_items
+            );
+
             let new_source = transfer
                 .sources
                 .unwrap_or_else(|| info.sources.into_iter().flatten().collect());

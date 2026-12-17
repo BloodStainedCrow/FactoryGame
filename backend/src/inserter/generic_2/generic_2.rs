@@ -263,6 +263,11 @@ impl<F: InserterFilter, SK: InserterItemSourceKind, DK: InserterItemDestKind>
         id: InserterBackendID,
         token_already_removed: Option<!>,
     ) -> CanonicalInserter {
+        log::trace!(
+            "generic_2::remove_inserter: id={id:?} lukewarm_len={} cold_len={}",
+            self.lukewarm_data.num_elements(),
+            self.cold_data.num_elements()
+        );
         let state = self.get_state_after_checking_waitlist(id);
         let LukewarmData {
             state: _,

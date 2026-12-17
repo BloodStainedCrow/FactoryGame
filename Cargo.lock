@@ -592,6 +592,7 @@ dependencies = [
  "data",
  "indexmap",
  "itertools 0.14.0",
+ "log",
  "middle_indices",
  "proptest",
  "rayon",

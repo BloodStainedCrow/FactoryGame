@@ -163,13 +163,22 @@ impl InserterStore {
         match idx {
             Entry::Vacant(vacant_entry) => {
                 let new_idx = self.stores.len();
+                log::trace!(
+                    "get_mut_or_insert: VACANT, creating new store {new_idx} for filter={filter:?} movetime={movetime} source={source:?} dest={dest:?}"
+                );
                 vacant_entry.insert_entry(new_idx);
 
                 self.stores.push(create(filter, movetime, source, dest));
 
                 &mut *self.stores[new_idx]
             },
-            Entry::Occupied(idx) => &mut *self.stores[*idx.get()],
+            Entry::Occupied(idx) => {
+                log::trace!(
+                    "get_mut_or_insert: OCCUPIED store {} for filter={filter:?} movetime={movetime} source={source:?} dest={dest:?}",
+                    idx.get()
+                );
+                &mut *self.stores[*idx.get()]
+            },
         }
     }
 

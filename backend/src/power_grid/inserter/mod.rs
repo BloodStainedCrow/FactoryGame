@@ -97,9 +97,13 @@ impl Backend {
         &mut self,
         inserter: FullInserterIdentifier,
     ) -> (CanonicalInserter, InserterKind) {
+        let kind = InserterKind::from_ident(inserter);
+        log::trace!(
+            "remove_inserter_internal: id={:?} kind={kind:?}",
+            inserter.inserter_id
+        );
         let grid = &mut self.power_grids[inserter.grid.0 as usize];
 
-        let kind = InserterKind::from_ident(inserter);
         let state = grid.inserters.remove_inserter(inserter.inserter_id, &kind);
 
         (state, kind)
@@ -147,13 +151,27 @@ impl Backend {
         ident: FullInserterIdentifier,
         new_info: &InserterAdditionInfo,
     ) -> AdditionResult<InserterMiddleID, InserterBackendID> {
+        let old_kind = InserterKind::from_ident(ident);
+        let new_kind = InserterKind::from_addition(new_info);
+        log::trace!(
+            "change_inserter_conn: id={:?} old_kind={old_kind:?} new_kind={new_kind:?}",
+            ident.inserter_id
+        );
+        log::trace!(
+            "change_inserter_conn: old source={:?} dest={:?} inferred={:?}",
+            ident.source,
+            ident.dest,
+            ident.inferred_items
+        );
+
         let (info, _old_kind) = self.remove_inserter_internal(ident);
 
-        self.add_inserter_internal(
-            new_info.power_grid,
-            &InserterKind::from_addition(new_info),
-            info,
-        )
+        let res = self.add_inserter_internal(new_info.power_grid, &new_kind, info);
+        log::trace!(
+            "change_inserter_conn: result for id={:?}: {res:?}",
+            ident.inserter_id
+        );
+        res
     }
 }
 
