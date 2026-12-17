@@ -1,13 +1,13 @@
-use backend::{Backend, transport_lines::BeltLenType};
+use backend::{
+    Backend,
+    transport_lines::{BeltLenType, TransportLineEnd},
+};
 use itertools::Either;
 use middle_indices::{BeltTileMiddleID, SplitterMiddleID, TransportLineMiddleID};
 
 use crate::{
     Middle,
-    belt::{
-        splitter::SplitterEnd,
-        transport_lines::{TransportLineAdditionInfo, TransportLineEnd},
-    },
+    belt::{splitter::SplitterEnd, transport_lines::TransportLineAdditionInfo},
 };
 
 mod splitter;

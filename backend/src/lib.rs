@@ -1,4 +1,5 @@
 #![feature(int_roundings)]
+#![feature(deque_extend_front)]
 #![feature(min_adt_const_params)]
 
 use stable_vec::StableVec;

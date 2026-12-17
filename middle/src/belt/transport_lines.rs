@@ -1,6 +1,8 @@
 use backend::{
     Backend,
-    transport_lines::{BeltLenType, FullTransportLineIdentifier, TransportLineBackendID},
+    transport_lines::{
+        BeltLenType, FullTransportLineIdentifier, TransportLineBackendID, TransportLineEnd,
+    },
 };
 use data::item::item_set::ItemSet;
 use middle_indices::{BeltTileMiddleID, InserterMiddleID, TransportLineMiddleID};
@@ -21,12 +23,6 @@ pub struct TransportLineInfo {
 pub(super) struct TransportLineAdditionInfo {
     pub tiles: Vec<BeltTileMiddleID>,
     pub length: u32,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(super) enum TransportLineEnd {
-    Front,
-    Back,
 }
 
 impl Middle {
@@ -99,7 +95,7 @@ impl Middle {
         end: TransportLineEnd,
         amount: BeltLenType,
         new_tiles: impl IntoIterator<Item = BeltTileMiddleID>,
-        _backend: &mut Backend,
+        backend: &mut Backend,
     ) {
         let line = &mut self.transport_line_list[id.0 as usize];
 
@@ -122,7 +118,15 @@ impl Middle {
 
         line.connected_tiles.extend(new_tiles);
 
-        // FIXME: Apply backend changes
+        // Apply backend length change
+        backend.extend_transport_line(
+            FullTransportLineIdentifier {
+                id: line.backend_id,
+                items: &line.inferred_items,
+            },
+            end,
+            amount,
+        );
     }
 
     pub(super) fn merge_transport_lines(
@@ -175,19 +179,32 @@ impl Middle {
             .connected_inserters
             .extend(connected_inserters);
 
-        if self.transport_line_list[front.0 as usize].inferred_items != inferred_items {
-            let mut new_items = self.transport_line_list[front.0 as usize]
-                .inferred_items
-                .clone();
-            new_items.union(&inferred_items);
+        let old_front_items = self.transport_line_list[front.0 as usize]
+            .inferred_items
+            .clone();
+        let old_back_items = inferred_items;
+        let mut new_front_items = old_front_items.clone();
+        new_front_items.union(&old_back_items);
+
+        if old_front_items != old_back_items {
             self.apply_effect_of_new_content(
                 Container::TransportLine { id: front },
-                new_items,
+                new_front_items.clone(),
                 backend,
             );
         }
 
-        // FIXME: Backend merge
+        // Backend merge
+        backend.merge_transport_lines(
+            FullTransportLineIdentifier {
+                id: self.transport_line_list[front.0 as usize].backend_id,
+                items: &new_front_items,
+            },
+            FullTransportLineIdentifier {
+                id: backend_id,
+                items: &old_back_items,
+            },
+        );
 
         front
     }

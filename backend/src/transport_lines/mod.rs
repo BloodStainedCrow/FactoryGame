@@ -30,6 +30,12 @@ pub struct FullTransportLineIdentifier<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TransportLineBackendID(pub(crate) u32);
 
+#[derive(Debug, Clone, Copy)]
+pub enum TransportLineEnd {
+    Front,
+    Back,
+}
+
 impl TransportLineStore {
     pub fn new() -> Self {
         Self {
@@ -59,6 +65,24 @@ impl TransportLineStore {
 
     fn make_circular(&mut self, ident: FullTransportLineIdentifier) {
         self.sushi[ident.id.0 as usize].make_circular();
+    }
+
+    fn merge_transport_lines(
+        &mut self,
+        front: FullTransportLineIdentifier,
+        removed_back: FullTransportLineIdentifier,
+    ) {
+        let removed = self.remove_transport_line(removed_back);
+        self.sushi[front.id.0 as usize].merge(removed);
+    }
+
+    pub fn extend_transport_line(
+        &mut self,
+        ident: FullTransportLineIdentifier,
+        side: TransportLineEnd,
+        amount: BeltLenType,
+    ) {
+        self.sushi[ident.id.0 as usize].extend(side, amount);
     }
 }
 
@@ -96,5 +120,26 @@ impl Backend {
         ident: FullTransportLineIdentifier,
     ) -> SushiTransportLine {
         self.transport_lines.remove_transport_line(ident)
+    }
+
+    /// CORRECTNESS: The caller is responsible for moving all inserters from the `removed_back` line!
+    pub fn merge_transport_lines(
+        &mut self,
+        front: FullTransportLineIdentifier,
+        removed_back: FullTransportLineIdentifier,
+    ) {
+        self.transport_lines
+            .merge_transport_lines(front, removed_back);
+    }
+
+    /// CORRECTNESS: The caller is responsible for moving all inserters from the `removed_back` line!
+    pub fn extend_transport_line(
+        &mut self,
+        ident: FullTransportLineIdentifier,
+        side: TransportLineEnd,
+        amount: BeltLenType,
+    ) {
+        self.transport_lines
+            .extend_transport_line(ident, side, amount);
     }
 }
