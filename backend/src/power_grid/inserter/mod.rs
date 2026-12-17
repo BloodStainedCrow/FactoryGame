@@ -72,6 +72,15 @@ impl Backend {
 
         let new_id = power_grid.inserters.add_inserter(kind, data);
 
+        // TODO: Reenable
+        // if let InserterKind::Other {
+        //     source: ItemSource::Single(_item, v),
+        //     ..
+        // } = kind
+        // {
+        //     assert_ne!(*v, SingleItemSlotIndex::invalid())
+        // }
+
         AdditionResult::Added {
             new_id,
             relocations: vec![],
@@ -149,8 +158,8 @@ impl Backend {
 }
 
 // TODO: Move this
-#[derive(Debug)]
-pub enum InserterKind {
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum InserterKind {
     EmptyInserter {},
     Other {
         filter: ItemFilter,

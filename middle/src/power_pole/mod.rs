@@ -419,9 +419,18 @@ impl Middle {
             );
 
             if let Some(new_pole) = transfer.new_pole {
-                self.power_pole_list[new_pole.0 as usize]
-                    .connected_things
-                    .push(transfer.entity.get_pole_connection().unwrap());
+                if transfer.entity.kind == (EntityDescriptorKind::SolarPanel {}) {
+                    self.add_solar_panel_to_pole(
+                        new_pole,
+                        SolarPanelTy::try_from(transfer.entity.ty).unwrap(),
+                    );
+                } else {
+                    self.power_pole_list[new_pole.0 as usize]
+                        .connected_things
+                        .push(transfer.entity.get_pole_connection().unwrap_or_else(|| {
+                            panic!("Tried to transfer entity {:?} to pole", transfer.entity)
+                        }));
+                }
             }
         }
 
@@ -464,6 +473,8 @@ impl Middle {
                         for (a, b) in components
                             .iter()
                             .enumerate()
+                            // The first component in this iterator is the kept grid, thus no moving of entities is required
+                            .skip(1)
                             .flat_map(|(comp_index, component)| {
                                 component
                                     .iter()

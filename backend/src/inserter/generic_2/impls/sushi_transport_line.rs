@@ -12,7 +12,6 @@ use crate::{
 };
 
 struct SushiTransportLines<'a> {
-    // TODO: Currently still Sushi here
     lines: &'a mut StableVec<SushiTransportLine>,
 }
 

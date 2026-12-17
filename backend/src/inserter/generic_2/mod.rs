@@ -45,7 +45,7 @@ enum WaitlistDir {
     WaitingForSpace,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemSource {
     Single(Item, SingleItemSlotIndex),
     SushiChest(u32),
@@ -53,7 +53,7 @@ pub(crate) enum ItemSource {
     PureLine(Item, TransportLineBackendID, BeltLenType),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemDest {
     Single(Item, SingleItemSlotIndex),
     SushiChest(u32),

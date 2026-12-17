@@ -11,7 +11,7 @@ use crate::{
         generic_2::{
             self, InserterItemDestKind, InserterItemSourceKind, InserterStoreTrait,
             filters::{InserterFilter, SingleItemFilter},
-            impls::{PureTL, SingleItem, SushiTL},
+            impls::{PureTL, SingleItem, SushiChest, SushiTL},
         },
     },
     power_grid::{
@@ -100,20 +100,25 @@ fn create_with_filter<F: InserterFilter + 'static>(
     match source {
         ItemSource::Single(..) => match dest {
             ItemDest::Single(..) => create_store::<F, SingleItem, SingleItem>(filter, movetime),
-            ItemDest::SushiChest(..) => todo!(),
+            ItemDest::SushiChest(..) => create_store::<F, SingleItem, SushiChest>(filter, movetime),
             ItemDest::SushiLine(..) => create_store::<F, SingleItem, SushiTL>(filter, movetime),
             ItemDest::PureLine(..) => create_store::<F, SingleItem, PureTL>(filter, movetime),
         },
-        ItemSource::SushiChest(..) => todo!(),
+        ItemSource::SushiChest(..) => match dest {
+            ItemDest::Single(..) => create_store::<F, SushiChest, SingleItem>(filter, movetime),
+            ItemDest::SushiChest(..) => create_store::<F, SushiChest, SushiChest>(filter, movetime),
+            ItemDest::SushiLine(..) => create_store::<F, SushiChest, SushiTL>(filter, movetime),
+            ItemDest::PureLine(..) => create_store::<F, SushiChest, PureTL>(filter, movetime),
+        },
         ItemSource::SushiLine(..) => match dest {
             ItemDest::Single(..) => create_store::<F, SushiTL, SingleItem>(filter, movetime),
-            ItemDest::SushiChest(..) => todo!(),
+            ItemDest::SushiChest(..) => create_store::<F, SushiTL, SushiChest>(filter, movetime),
             ItemDest::SushiLine(..) => create_store::<F, SushiTL, SushiTL>(filter, movetime),
             ItemDest::PureLine(..) => create_store::<F, SushiTL, PureTL>(filter, movetime),
         },
         ItemSource::PureLine(..) => match dest {
             ItemDest::Single(..) => create_store::<F, PureTL, SingleItem>(filter, movetime),
-            ItemDest::SushiChest(..) => todo!(),
+            ItemDest::SushiChest(..) => create_store::<F, PureTL, SushiChest>(filter, movetime),
             ItemDest::SushiLine(..) => create_store::<F, PureTL, SushiTL>(filter, movetime),
             ItemDest::PureLine(..) => create_store::<F, PureTL, PureTL>(filter, movetime),
         },

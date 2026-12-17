@@ -46,7 +46,7 @@ fn criterion_benchmark(c: &mut Criterion) {
                         .expect("Failed to apply megabase action");
                 }
             },
-            criterion::BatchSize::LargeInput,
+            criterion::BatchSize::SmallInput,
         );
     });
 }

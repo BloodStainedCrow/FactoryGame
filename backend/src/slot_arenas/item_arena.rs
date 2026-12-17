@@ -2,7 +2,7 @@ use data::item::{Item, ItemCountType};
 
 use crate::chests::ChestBackendID;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SingleItemSlotIndex(u32);
 
 impl SingleItemSlotIndex {

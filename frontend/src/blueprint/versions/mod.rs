@@ -65,7 +65,7 @@ impl TryFrom<&BlueprintString> for CurrentBlueprint {
 }
 
 impl CurrentBlueprint {
-    pub fn get_actions(&self) -> impl Iterator<Item = ActionKind> {
+    pub fn get_actions(&self) -> impl Iterator<Item = ActionKind> + ExactSizeIterator {
         self.actions
             .iter()
             .sorted_unstable_by(|a, b| {

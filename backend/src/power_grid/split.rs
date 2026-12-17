@@ -85,6 +85,10 @@ impl Backend {
         let mut updates = vec![];
 
         for (assembler, new_grid) in assembler_map {
+            if assembler.grid == new_grid {
+                unreachable!();
+            }
+
             let (id, res) = self.move_assembler_internal(assembler, new_grid);
             match res {
                 crate::AdditionResult::Added {
@@ -113,6 +117,10 @@ impl Backend {
         let mut updates = vec![];
 
         for (inserter, new_grid) in inserter_map {
+            if inserter.grid == new_grid {
+                unreachable!();
+            }
+
             let (id, res) = self.move_inserter_into_new_grid_internal(inserter, new_grid);
             match res {
                 crate::AdditionResult::Added {

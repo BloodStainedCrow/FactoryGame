@@ -58,6 +58,7 @@ impl BackendInserterConnection<'_> {
                 // TODO: Get the assembler slot index
                 Ok(pure_item) => InserterConnection::PureChest {
                     item: pure_item,
+                    // FIXME: This will crash. If we crash with invalid indices this is the most likely culprit
                     index: SingleItemSlotIndex::invalid(),
                 },
                 Err(None) => unreachable!(),
