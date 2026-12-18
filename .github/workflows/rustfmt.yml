@@ -14,11 +14,11 @@ jobs:
       - uses: actions-rs/toolchain@v1
         with:
           profile: minimal
-          toolchain: nightly
+          toolchain: nightly-2026-09-05
           override: true
       - run: rustup component add rustfmt
       - uses: actions-rs/cargo@v1
         with:
           command: fmt
-          toolchain: nightly
+          toolchain: nightly-2026-09-05
           args: --all -- --check

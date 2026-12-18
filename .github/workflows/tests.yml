@@ -1,10 +1,6 @@
 name: Tests
 
-on:
-  push:
-    branches: [ "master" ]
-  pull_request:
-    branches: [ "master" ]
+on: push
 
 env:
   CARGO_TERM_COLOR: always
@@ -15,12 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          lfs: true
       - uses: actions-rs/toolchain@v1
         with:
           profile: minimal
-          toolchain: nightly
+          toolchain: nightly-2026-09-05
           override: true
       - uses: actions-rs/cargo@v1
         with:
-          toolchain: nightly
+          toolchain: nightly-2026-09-05
           command: test
+          args: --workspace --no-fail-fast
