@@ -461,12 +461,10 @@ impl Into<super::Blueprint> for Blueprint {
                                 flipped,
                                 kind: BuildingKind::Assembler {
                                     ty,
-                                    recipe: Some(
-                                        Recipe::try_from(&RecipeIdentifier::new_raw(
-                                            recipe.to_string(),
-                                        ))
-                                        .expect("Failed to load recipe"),
-                                    ),
+                                    recipe: Recipe::try_from(&RecipeIdentifier::new_raw(
+                                        recipe.to_string(),
+                                    ))
+                                    .ok(), // .expect(&format!("Failed to load recipe {recipe}")),
                                     modules,
                                 },
                             },

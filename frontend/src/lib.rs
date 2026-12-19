@@ -92,18 +92,18 @@ impl Default for GameState {
 
         positions.shuffle(&mut rng());
 
-        for pos in positions.into_iter().progress_with_style(
-            ProgressStyle::with_template(
-                "[{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len} (eta: {eta})",
-            )
-            .unwrap(),
-        ) {
-            ret.apply_action(&ActionKind::RemoveBuilding {
-                surface_id: SurfaceId::default(),
-                position: pos,
-            })
-            .expect("Failed to remove building");
-        }
+        // for pos in positions.into_iter().progress_with_style(
+        //     ProgressStyle::with_template(
+        //         "[{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len} (eta: {eta})",
+        //     )
+        //     .unwrap(),
+        // ) {
+        //     ret.apply_action(&ActionKind::RemoveBuilding {
+        //         surface_id: SurfaceId::default(),
+        //         position: pos,
+        //     })
+        //     .expect("Failed to remove building");
+        // }
 
         dbg!(start_remove.elapsed());
 

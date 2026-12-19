@@ -1191,6 +1191,7 @@ dependencies = [
  "itertools 0.15.0",
  "proptest",
  "serde",
+ "tilelib",
 ]
 
 [[package]]
@@ -1774,6 +1775,7 @@ dependencies = [
  "serde",
  "simple_logger",
  "thiserror 2.0.20",
+ "tilelib",
  "toml",
  "world",
 ]

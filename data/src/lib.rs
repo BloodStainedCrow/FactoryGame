@@ -4,8 +4,11 @@
 use std::{
     cmp::max,
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, LazyLock},
 };
+
+use tilelib::types::Sprite;
 
 use crate::{
     api::{
@@ -36,6 +39,7 @@ pub mod energy;
 pub mod entity;
 pub mod item;
 pub mod recipe;
+pub mod rendering;
 pub mod spacial;
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -73,6 +77,8 @@ struct EntityInfo {
     display_name: String,
     // TODO: Icon, Collision, Sound, Placement (i.e. which item places it), mapcolor
     placement_rules: PlacementRules,
+
+    sprite: Sprite,
 }
 
 #[derive(Debug)]
@@ -104,6 +110,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("solar_panel".to_string()),
                     display_name: "Solar Panel".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
             },
             SolarPanelInfo {
@@ -117,6 +124,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("infinity_battery".to_string()),
                     display_name: "Infinity Battery".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
             },
         ],
@@ -129,6 +137,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                 name: EntityName("bulk_inserter".to_string()),
                 display_name: "Bulk Inserter".to_string(),
                 placement_rules: PlacementRules::no_restriction(),
+                sprite_path: PathBuf::default(),
             },
             source_offset: spacial::Offset {
                 x_offs: 0,
@@ -155,6 +164,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("small_power_pole".to_string()),
                     display_name: "Small Power Pole".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
                 range: 5,
                 wire_reach: 15,
@@ -167,6 +177,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("medium_power_pole".to_string()),
                     display_name: "Medium Power Pole".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
                 range: 7,
                 wire_reach: 18,
@@ -182,6 +193,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("large_power_pole".to_string()),
                     display_name: "Large Power Pole".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
                 range: 4,
                 wire_reach: 64,
@@ -197,6 +209,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("substation".to_string()),
                     display_name: "Substation".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
                 range: 18,
                 wire_reach: 38,
@@ -214,6 +227,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("assembler1".to_string()),
                     display_name: "Assembler 1".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -229,6 +243,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("assembler2".to_string()),
                     display_name: "Assembler 2".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -244,6 +259,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("assembler3".to_string()),
                     display_name: "Assembler 3".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -259,6 +275,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("chemical_plant".to_string()),
                     display_name: "Chemical Plant".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -274,6 +291,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("refinery".to_string()),
                     display_name: "Refinery".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -289,6 +307,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("electric_furnace".to_string()),
                     display_name: "Electric Furnace".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -304,6 +323,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                     name: EntityName("rocket_silo".to_string()),
                     display_name: "Rocket Silo".to_string(),
                     placement_rules: PlacementRules::no_restriction(),
+                    sprite_path: PathBuf::default(),
                 },
 
                 default_recipe: None,
@@ -317,6 +337,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                 name: EntityName("wooden_chest".to_string()),
                 display_name: "Wooden Chest".to_string(),
                 placement_rules: PlacementRules::no_restriction(),
+                sprite_path: PathBuf::default(),
             },
         }],
         belts: vec![BeltInfo {
@@ -327,6 +348,7 @@ static DATA_STORE: LazyLock<DataStore> = LazyLock::new(|| {
                 name: EntityName("fast_transport_belt".to_string()),
                 display_name: "Fast Transport Belt".to_string(),
                 placement_rules: PlacementRules::no_restriction(),
+                sprite_path: PathBuf::default(),
             },
         }],
 

@@ -18,6 +18,7 @@ simple_logger = { version = "5.2.0", features = ["timestamps"] }
 thiserror = "2.0.20"
 toml = "0.8"
 world = { path = "../world" } 
+tilelib = { path = "../tilelib" }
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }

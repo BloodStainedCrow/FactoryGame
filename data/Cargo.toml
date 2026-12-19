@@ -8,6 +8,7 @@ enum-map = "2.7.3"
 itertools = "0.15.0"
 proptest = { version = "1.11.0", optional = true }
 serde = { version = "1.0.228", features = ["derive", "rc"] }
+tilelib = { path = "../tilelib" }
 
 [lints]
 workspace = true

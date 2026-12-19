@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crate::{EntityName, entity::PlacementRules, spacial::Extent};
 
 pub mod assembler;
@@ -20,4 +22,5 @@ pub struct EntityInfo {
     // FIXME(BSC): localisation support!
     pub display_name: String,
     pub placement_rules: PlacementRules,
+    pub(crate) sprite_path: PathBuf,
 }

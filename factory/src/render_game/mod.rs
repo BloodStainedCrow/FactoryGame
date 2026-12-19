@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
 use data::spacial::{BoundingBox, Extent, Position};
 use frontend::{SurfaceId, query::WorldQueryEngine};
 use tilelib::types::{DrawInstance, Layer, RendererTrait, Sprite, Texture};
@@ -17,6 +19,8 @@ pub fn render_game(
     query_engine: &impl WorldQueryEngine,
     render_info: RenderInfo,
 ) {
+    static FRAME_COUNT: AtomicU64 = AtomicU64::new(0);
+    dbg!(FRAME_COUNT.fetch_add(1, Relaxed));
     let aspect_ratio = renderer.get_aspect_ratio();
 
     let num_tiles_across_screen_horizontal =

@@ -24,6 +24,7 @@ pub(crate) mod recipe;
 
 pub use item::ItemIdentifier;
 pub use recipe::RecipeIdentifier;
+use tilelib::types::{Sprite, Texture};
 
 pub(crate) struct ModData {
     pub mod_name: ModIdentifier,
@@ -94,6 +95,9 @@ impl DataStore {
                             name: EntityIdentifier::new(mod_name, &entity_info.name),
                             display_name: entity_info.display_name.clone(),
                             placement_rules: entity_info.placement_rules.clone(),
+
+                            // FIXME:
+                            sprite: Sprite::new(Texture::default()),
                         })
                 })
                 .collect();
