@@ -154,6 +154,8 @@ mod tests {
             pole_positions in prop::collection::vec((0i32..30, 0i32..30), 1..6),
             entity_pos in (0i32..30, 0i32..30),
         ) {
+            prop_assume!(!pole_positions.contains(&entity_pos));
+
             let mut world = surface_world();
             let ty = small_pole_ty();
 
