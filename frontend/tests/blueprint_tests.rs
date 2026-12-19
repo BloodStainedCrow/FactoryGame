@@ -60,8 +60,6 @@ fn check_orders(
             .map(|&index| actions[index].clone())
             .collect::<Vec<_>>();
 
-        let mut found_rejection = false;
-
         let mut positions = vec![];
         for action in reordered {
             if let Some(pos) = action.get_building_position() {

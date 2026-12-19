@@ -42,13 +42,12 @@ impl<'a> TryFrom<&'a RecipeIdentifier> for Recipe {
     type Error = ();
 
     fn try_from(value: &'a RecipeIdentifier) -> Result<Self, Self::Error> {
-        Ok(DATA_STORE
+        DATA_STORE
             .recipes
             .iter()
             .position(|recipe_info| &recipe_info.recipe_identifier == value)
-            .map_or(Self(0), |index| {
-                Self(index.try_into().expect("More than u32::MAX recipies"))
-            }))
+            .map(|index| Self(index.try_into().expect("More than u32::MAX recipies")))
+            .ok_or(())
     }
 }
 
