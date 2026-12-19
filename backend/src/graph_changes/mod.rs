@@ -70,10 +70,36 @@ impl Backend {
                 .map(|(ident, (state, changes))| (ident, state, changes)),
         );
 
+        // Containers were just re-added with new backend ids and possibly a new
+        // pure/sushi kind. Inserters re-added in this batch must reference the new
+        // container state, otherwise their cached connections dangle.
+        let chest_remap = chest_updates
+            .iter()
+            .filter_map(|(ident, (result, new_state))| match result {
+                AdditionResult::Added { new_id, .. } => Some((
+                    ident.id,
+                    (*new_id, new_state.inferred_items.clone()),
+                )),
+                AdditionResult::Failed { .. } => None,
+            })
+            .collect();
+        let transport_line_remap = transport_lines_updates
+            .iter()
+            .filter_map(|(ident, (result, new_state))| match result {
+                AdditionResult::Added { new_id, .. } => Some((
+                    ident.id,
+                    (*new_id, new_state.inferred_items.clone()),
+                )),
+                AdditionResult::Failed { .. } => None,
+            })
+            .collect();
+
         let inserter_updates = self.add_all_inserters(
             inserters
                 .into_iter()
                 .map(|(ident, (state, changes))| (ident, state, changes)),
+            &chest_remap,
+            &transport_line_remap,
         );
 
         GraphChangesResult {

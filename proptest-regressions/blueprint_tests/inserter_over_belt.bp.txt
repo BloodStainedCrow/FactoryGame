@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 17d78cbf5b2d4b2835c72b7afc1bc21d2fa1fe713bab2386aa201eef97289b6f # shrinks to ([0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5])
+cc 369e3395b2fc08c58e15794b87d9ab9845beae11e82416a1ed92def123a25658 # shrinks to ([0, 1, 4, 5, 3, 2], [0, 1, 2, 3, 4, 5])

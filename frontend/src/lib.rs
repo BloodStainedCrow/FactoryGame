@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use data::spacial::{BoundingBox, Extent, Offset, Position};
 use indicatif::{ProgressIterator, ProgressStyle};
-// use rand::{rng, seq::SliceRandom};
+use rand::{rng, seq::SliceRandom};
 use world::surface::{Surface, SurfaceCreationOptions};
 
 use crate::blueprint::{Blueprint, string::BlueprintString};
@@ -72,7 +72,12 @@ impl Default for GameState {
                     y_offs: 0,
                 })
             })
-            .progress()
+            .progress_with_style(
+                ProgressStyle::with_template(
+                    "[{elapsed_precise}] {bar:40.cyan/blue} {pos}/{len} (eta: {eta})",
+                )
+                .unwrap(),
+            )
         {
             if let Some(pos) = action.get_building_position() {
                 positions.push(pos);
@@ -85,7 +90,7 @@ impl Default for GameState {
         dbg!(positions.len());
         let start_remove = Instant::now();
 
-        // positions.shuffle(&mut rng());
+        positions.shuffle(&mut rng());
 
         for pos in positions.into_iter().progress_with_style(
             ProgressStyle::with_template(

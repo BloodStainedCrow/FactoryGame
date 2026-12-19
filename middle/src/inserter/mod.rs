@@ -143,19 +143,21 @@ impl Middle {
                 backend::AdditionResult::Failed { info: _ } => todo!(),
             };
 
+        let sources = info
+            .sources
+            .iter()
+            .copied()
+            .map(Option::Some)
+            .chain(iter::repeat(None))
+            .take(MAX_CONN_COUNT)
+            .collect_array()
+            .expect("Take ensures len");
+
         let index = self.inserter_list.push(InserterInfo {
             power_grid_id,
             backend_id,
 
-            sources: info
-                .sources
-                .iter()
-                .copied()
-                .map(Option::Some)
-                .chain(iter::repeat(None))
-                .take(MAX_CONN_COUNT)
-                .collect_array()
-                .expect("Take ensures len"),
+            sources,
             dest: info.dest,
             inferred_items: items,
 
@@ -164,6 +166,8 @@ impl Middle {
             user_filter: info.item_filter,
             hand_size: info.hand_size,
         });
+
+        self.register_inserter_conns(InserterMiddleID(next_index), &sources, info.dest);
 
         if let Some(pole) = info.power_pole {
             self.power_pole_list[pole.0 as usize].connected_things.push(
@@ -187,6 +191,8 @@ impl Middle {
             .remove(id.0 as usize)
             .expect("Tried to remove non-existant inserter");
 
+        self.deregister_inserter_conns(id, &info.sources, info.dest);
+
         if let Some(pole) = pole {
             let things = &mut self.power_pole_list[pole.0 as usize].connected_things;
             assert!(things.contains(&&PowerPoleConnectedThing::Inserter(id)));
@@ -200,13 +206,14 @@ impl Middle {
         let sources = info
             .sources
             .map(|slot| slot.map(|conn| self.get_backend_conn(conn)));
+        let dest = info.dest.map(|dest| self.get_backend_conn(dest));
 
         backend.remove_inserter(FullInserterIdentifier {
             grid,
             inserter_id: info.backend_id,
             inferred_items: &info.inferred_items,
             source: sources,
-            dest: info.dest.map(|dest| self.get_backend_conn(dest)),
+            dest,
             movetime: info.movetime,
         });
 
@@ -223,6 +230,8 @@ impl Middle {
         for transfer in transfers {
             assert!(transfer.sources.is_some() || transfer.dest.is_some());
             let info = self.inserter_list.remove(transfer.id.0 as usize).unwrap();
+
+            self.deregister_inserter_conns(transfer.id, &info.sources, info.dest);
 
             log::trace!(
                 "handle_inserter_transfer: id={:?} backend_id={:?} old_sources={:?} old_dest={:?} inferred={:?}",
@@ -257,6 +266,25 @@ impl Middle {
                 items.intersection(dest_items);
             }
 
+            // The connections of the old identifier must be resolved BEFORE the edge
+            // effects below change any container's item set: the backend placement of
+            // this inserter still matches the pre-change state, so the removal must
+            // derive its kind from that state too.
+            // Remove the inserter from the backend using the OLD identifier, resolved
+            // from the graph state BEFORE the edge effects below change any container's
+            // item set: the backend placement of this inserter still matches that
+            // pre-change state, so the identifier is what the backend has stored.
+            let _canonical = backend.remove_inserter(FullInserterIdentifier {
+                grid,
+                inserter_id: info.backend_id,
+                inferred_items: &info.inferred_items,
+                source: info
+                    .sources
+                    .map(|slot| slot.map(|conn| self.get_backend_conn(conn))),
+                dest: info.dest.map(|dest| self.get_backend_conn(dest)),
+                movetime: info.movetime,
+            });
+
             if let Some(dest) = &new_dest {
                 for &source in &new_source {
                     self.apply_effect_of_new_edge(source, *dest, &items, backend);
@@ -277,31 +305,17 @@ impl Middle {
                 .map(|conn| self.get_backend_conn(conn))
                 .collect();
 
-            let sources = info
-                .sources
-                .map(|slot| slot.map(|conn| self.get_backend_conn(conn)));
+            let new_info = backend::power_grid::inserter::InserterAdditionInfo {
+                power_grid: grid,
+                middle_id: transfer.id,
+                source: new_backend_sources,
+                dest: new_dest.map(|dest| self.get_backend_conn(dest)),
+                items: items.clone(),
+                movetime: info.movetime,
+                hand_size: info.hand_size,
+            };
 
-            let res = backend.change_inserter_conn(
-                FullInserterIdentifier {
-                    grid,
-                    inserter_id: info.backend_id,
-                    inferred_items: &info.inferred_items,
-                    source: sources,
-                    dest: info.dest.map(|dest| self.get_backend_conn(dest)),
-                    movetime: info.movetime,
-                },
-                &backend::power_grid::inserter::InserterAdditionInfo {
-                    power_grid: grid,
-                    middle_id: transfer.id,
-                    source: new_backend_sources,
-                    dest: new_dest.map(|dest| self.get_backend_conn(dest)),
-                    items: items.clone(),
-                    movetime: info.movetime,
-                    hand_size: info.hand_size,
-                },
-            );
-
-            let new_id = match res {
+            let new_id = match backend.add_inserter(&new_info) {
                 backend::AdditionResult::Added {
                     new_id,
                     relocations,
@@ -327,6 +341,119 @@ impl Middle {
                     hand_size: info.hand_size,
                 },
             );
+
+            self.register_inserter_conns(transfer.id, &new_sources, new_dest);
         }
+    }
+}
+
+impl Middle {
+    /// Adds the inserter to the `connected_inserters` lists of every container it touches.
+    pub(crate) fn register_inserter_conns(
+        &mut self,
+        inserter: InserterMiddleID,
+        sources: &[Option<Conn>; MAX_CONN_COUNT],
+        dest: Option<Conn>,
+    ) {
+        for conn in sources.iter().flatten().copied().chain(dest) {
+            match conn {
+                Conn::Assembler { .. } => {},
+                Conn::Chest { id } => {
+                    self.chest_list[id.0 as usize]
+                        .connected_inserters
+                        .push(inserter);
+                },
+                Conn::BeltTile { id } => {
+                    let line = self.belt_tile_list[id.0 as usize].transport_line;
+
+                    self.transport_line_list[line.0 as usize]
+                        .connected_inserters
+                        .push((id, inserter));
+                },
+            }
+        }
+    }
+
+    /// Removes the inserter from the `connected_inserters` lists of every container it
+    /// currently touches. Must be called with the conns the inserter is registered with.
+    pub(crate) fn deregister_inserter_conns(
+        &mut self,
+        inserter: InserterMiddleID,
+        sources: &[Option<Conn>; MAX_CONN_COUNT],
+        dest: Option<Conn>,
+    ) {
+        for conn in sources.iter().flatten().copied().chain(dest) {
+            match conn {
+                Conn::Assembler { .. } => {},
+                Conn::Chest { id } => {
+                    let list = &mut self.chest_list[id.0 as usize].connected_inserters;
+
+                    let pos = list.iter().position(|&v| v == inserter).unwrap_or_else(|| {
+                        panic!("Inserter {inserter:?} not registered with chest {id:?}")
+                    });
+
+                    list.remove(pos);
+                },
+                Conn::BeltTile { id } => {
+                    let line = self.belt_tile_list[id.0 as usize].transport_line;
+                    let list = &mut self.transport_line_list[line.0 as usize].connected_inserters;
+
+                    let pos = list
+                        .iter()
+                        .position(|&(tile, v)| v == inserter && tile == id)
+                        .unwrap_or_else(|| {
+                            panic!("Inserter {inserter:?} not registered with belt tile {id:?}")
+                        });
+
+                    list.remove(pos);
+                },
+            }
+        }
+    }
+
+    /// Removes and re-adds the inserter in the backend so that its cached connection
+    /// data (e.g. its position on a belt or the belt it is connected to) is resolved
+    /// freshly from the current middle state. The inserter's middle state is unchanged.
+    pub(crate) fn refresh_inserter_backend_conn(
+        &mut self,
+        id: InserterMiddleID,
+        backend: &mut Backend,
+    ) {
+        // Remove with the identifier resolved from the current graph state (which by
+        // invariant is what the backend has stored), then re-add with fresh conns.
+        let identifier = self.get_inserter_identifier(id);
+        let _canonical = backend.remove_inserter(identifier);
+
+        let info = &self.inserter_list[id.0 as usize];
+
+        let new_info = backend::power_grid::inserter::InserterAdditionInfo {
+            power_grid: self.power_grid_list[info.power_grid_id.0 as usize].backend_id,
+            middle_id: id,
+            source: info
+                .sources
+                .iter()
+                .flatten()
+                .map(|conn| self.get_backend_conn(*conn))
+                .collect(),
+            dest: info.dest.map(|dest| self.get_backend_conn(dest)),
+            items: info.inferred_items.clone(),
+            movetime: info.movetime,
+            hand_size: info.hand_size,
+        };
+
+        let new_id = match backend.add_inserter(&new_info) {
+            backend::AdditionResult::Added {
+                new_id,
+                relocations,
+            } => {
+                if !relocations.is_empty() {
+                    todo!("Handle relocations");
+                }
+                new_id
+            },
+            backend::AdditionResult::Failed { info: _ } => todo!(),
+        };
+
+        self.inserter_list[id.0 as usize].backend_id = new_id;
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use backend::{
     Backend,
@@ -512,11 +512,37 @@ impl Middle {
         container_changes: &mut BTreeMap<Container, ItemSet>,
         edge_changes: &mut BTreeMap<Edge, ItemSet>,
     ) {
-        let new_items = &edge_changes[&Edge::Inserter { id: inserter }];
+        let ins = &self.inserter_list[inserter.0 as usize];
 
-        let destination = self.inserter_list[inserter.0 as usize].dest;
+        // Recompute the items this edge can carry from the pending container state
+        let mut new_items = ItemSet::empty();
+        for source in ins.sources.iter().flatten() {
+            let takeable = match source {
+                Conn::Assembler { id } => {
+                    let recipe = self.assembler_list[id.0 as usize].current_recipe;
 
-        let Some(destination) = destination else {
+                    get_items_produced_by_recipe(recipe)
+                },
+                Conn::Chest { .. } | Conn::BeltTile { .. } => {
+                    let container = source
+                        .get_container(self)
+                        .expect("Chest/belt conns always have a container");
+
+                    container_changes
+                        .get(&container)
+                        .cloned()
+                        .unwrap_or_else(|| self.get_item_in_container(container).clone())
+                },
+            };
+
+            new_items.union(&takeable);
+        }
+        new_items.intersection(&ins.user_filter);
+        if let Some(dest) = ins.dest {
+            new_items.intersection(&self.get_items_placeable_into(dest));
+        }
+
+        let Some(destination) = ins.dest else {
             return;
         };
 
@@ -524,36 +550,35 @@ impl Middle {
             return;
         };
 
-        let mut placeable_restriction = self.get_items_placeable_into(destination);
+        let mut arriving_items = self.get_items_placeable_into(destination);
+        arriving_items.intersection(&new_items);
 
-        placeable_restriction.intersection(new_items);
-        let items_arriving_via_edge = placeable_restriction;
+        // Queue the edge for a backend remove + re-add (always on a visit, even when
+        // only the purity of a container changed and the item set is the same). The
+        // inserted value is only used to avoid re-propagating unchanged item sets.
+        match edge_changes.entry(Edge::Inserter { id: inserter }) {
+            Entry::Vacant(entry) => {
+                entry.insert(new_items);
+            },
+            Entry::Occupied(mut entry) if *entry.get() != new_items => {
+                entry.insert(new_items);
+            },
+            Entry::Occupied(_) => {},
+        };
 
-        let items_in_edge = edge_changes
-            .get(&Edge::Inserter { id: inserter })
-            .unwrap_or_else(|| todo!("Calculate the items in this edge"))
-            .clone();
+        let dest_contents = container_changes
+            .get(&destination_container)
+            .cloned()
+            .unwrap_or_else(|| self.get_item_in_container(destination_container).clone());
 
-        if items_in_edge == items_arriving_via_edge {
+        // Only propagate when the destination would actually gain items; otherwise
+        // the recursion would revisit the same state forever.
+        if ItemSet::is_subset(&arriving_items, &dest_contents) {
             return;
         }
 
-        edge_changes.insert(
-            Edge::Inserter { id: inserter },
-            items_arriving_via_edge.clone(),
-        );
-
-        let items_in_dest = container_changes.get(&destination_container).map_or_else(
-            || self.get_item_in_container(destination_container),
-            |already_changed| already_changed,
-        );
-
-        if ItemSet::is_subset(&items_in_edge, items_in_dest) {
-            return;
-        }
-
-        let mut new_container_contents = items_arriving_via_edge;
-        new_container_contents.union(items_in_dest);
+        let mut new_container_contents = dest_contents;
+        new_container_contents.union(&arriving_items);
 
         container_changes.insert(destination_container, new_container_contents);
 
